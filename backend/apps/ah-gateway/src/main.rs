@@ -118,12 +118,14 @@ async fn main() -> Result<()> {
 
     let assets = ServeDir::new(static_dir.join("assets"));
     let sites = ServeDir::new(static_dir.join("sites"));
+    let brand = ServeDir::new(static_dir.join("brand"));
 
     let app = Router::new()
         .route("/health", get(health))
         .route("/api/{*rest}", axum::routing::any(proxy_api))
         .nest_service("/assets", assets)
         .nest_service("/sites", sites)
+        .nest_service("/brand", brand)
         .fallback(spa_fallback)
         .layer(middleware::from_fn(security_headers))
         .layer(SetResponseHeaderLayer::overriding(
