@@ -15,19 +15,27 @@ export default function Login() {
     e.preventDefault();
     setBusy(true);
     setError("");
+    const ac = new AbortController();
+    const timer = window.setTimeout(() => ac.abort(), 20000);
     try {
       const resp = await api("/api/v1/auth/login", {
         method: "POST",
         key: "",
         body: { email: username.trim(), password },
+        signal: ac.signal,
       });
       setKey(resp.api_key);
       setTenantId(resp.tenant_id);
       if (resp.boot_id) setBootId(resp.boot_id);
       navigate("/");
     } catch (err) {
-      setError(err.message || "Login failed");
+      if (err?.name === "AbortError" || ac.signal.aborted) {
+        setError("Server busy — try again in a moment");
+      } else {
+        setError(err.message || "Login failed");
+      }
     } finally {
+      window.clearTimeout(timer);
       setBusy(false);
     }
   }
@@ -37,18 +45,22 @@ export default function Login() {
       <div className="login-shell">
         <form className="login-card" onSubmit={onSubmit} autoComplete="on">
           <div className="login-brand">
-            <img
-              className="login-mark"
-              src="/brand/alpha-hydra-icon.jpg"
-              alt=""
-              width={88}
-              height={88}
-            />
-            <div className="login-wordmark" aria-label="Alpha Hydra">
-              <span className="wm-alpha">ALPHA</span>
-              <span className="wm-hydra">HYDRA</span>
+            <div className="login-brand-row">
+              <img
+                className="login-mark"
+                src="/brand/alpha-hydra-icon.jpg"
+                alt=""
+                width={128}
+                height={128}
+              />
+              <div className="login-brand-copy">
+                <div className="login-wordmark" aria-label="Alpha Hydra">
+                  <span className="wm-alpha">ALPHA</span>
+                  <span className="wm-hydra">HYDRA</span>
+                </div>
+                <p className="login-tag">One core. Many nodes.</p>
+              </div>
             </div>
-            <p className="login-tag">One core. Many nodes.</p>
           </div>
 
           <div className="login-form">

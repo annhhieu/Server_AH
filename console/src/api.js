@@ -80,7 +80,10 @@ export function normalizeTelemetryList(payload) {
   return [];
 }
 
-export async function api(path, { method = "GET", body, key, skipAuthRedirect = false } = {}) {
+export async function api(
+  path,
+  { method = "GET", body, key, skipAuthRedirect = false, signal } = {},
+) {
   const token = key ?? getKey();
   const res = await fetch(path, {
     method,
@@ -89,6 +92,7 @@ export async function api(path, { method = "GET", body, key, skipAuthRedirect = 
       "Content-Type": "application/json",
     },
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   });
   const text = await res.text();
   let data = null;
