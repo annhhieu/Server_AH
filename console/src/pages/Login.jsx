@@ -37,9 +37,12 @@ export default function Login() {
       <div className="login-shell">
         <form className="login-card" onSubmit={onSubmit} autoComplete="on">
           <div className="login-brand">
-            <span className="mark">AH</span>
-            <strong>Server_AH</strong>
-            <p className="hint">IoT control plane · devices · rules · dashboards</p>
+            <img
+              className="login-logo"
+              src="/brand/alpha-hydra-logo.jpg"
+              alt="Alpha Hydra"
+            />
+            <p className="hint">One core. Many nodes. · IoT control plane</p>
           </div>
 
           <div className="stack">
@@ -78,8 +81,8 @@ export default function Login() {
         </form>
       </div>
       <p className="login-footer-note">
-        Server_AH v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.1.0"} · by AnnhHieu · MQTT ·
-        RULES · OTA
+        Alpha Hydra v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.1"} · AnhHieu ·
+        MQTT · RULES · OTA
       </p>
     </div>
   );

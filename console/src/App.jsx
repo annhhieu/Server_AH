@@ -103,7 +103,7 @@ const titles = {
 function titleFor(pathname) {
   if (pathname.startsWith("/devices/")) return "Device details";
   if (pathname.startsWith("/dashboards/")) return "Dashboard";
-  return titles[pathname] || "Server_AH";
+  return titles[pathname] || "Alpha Hydra";
 }
 
 function ShellWithTitle() {

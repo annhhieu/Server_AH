@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "ah-api"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "ah-domain",
  "ah-storage",
@@ -26,7 +26,7 @@ dependencies = [
 
 [[package]]
 name = "ah-domain"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "serde",
@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "ah-gateway"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "ah-ingest"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "ah-domain",
  "ah-storage",
@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "ah-sim"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "ah-domain",
  "anyhow",
@@ -95,7 +95,7 @@ dependencies = [
 
 [[package]]
 name = "ah-storage"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "ah-domain",
  "anyhow",

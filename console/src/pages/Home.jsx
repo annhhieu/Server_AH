@@ -101,7 +101,7 @@ export default function Home() {
             <div>
               <h2>Get started in four steps</h2>
               <p className="muted">
-                Server_AH works like a lightweight ThingsBoard: profiles, devices, rules, then
+                Alpha Hydra works like a lightweight ThingsBoard: profiles, devices, rules, then
                 dashboards.
               </p>
             </div>

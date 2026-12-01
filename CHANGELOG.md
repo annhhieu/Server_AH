@@ -11,6 +11,11 @@ Cách đọc tag Git: `v0.1.0` = bản phát hành 0.1.0 trên GitHub Releases /
 
 ## [Unreleased]
 
+### Added
+
+- Product brand **Alpha Hydra** (logo α-core + nodes) on login, sidebar, favicon, README
+- Brand kit under `brand/` (logo / horizontal / icon + `BRAND.md`)
+
 ### Planned
 
 - Profile-level alarm rules & calculated fields (ThingsBoard parity)

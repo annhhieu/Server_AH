@@ -1,28 +1,25 @@
-# Server_AH
+# Alpha Hydra
 
-```text
-   ███████╗███████╗██████╗ ██╗   ██╗███████╗██████╗      █████╗ ██╗  ██╗
-   ██╔════╝██╔════╝██╔══██╗██║   ██║██╔════╝██╔══██╗    ██╔══██╗██║  ██║
-   ███████╗█████╗  ██████╔╝██║   ██║█████╗  ██████╔╝    ███████║███████║
-   ╚════██║██╔══╝  ██╔══██╗╚██╗ ██╔╝██╔══╝  ██╔══██╗    ██╔══██║██╔══██║
-   ███████║███████╗██║  ██║ ╚████╔╝ ███████╗██║  ██║    ██║  ██║██║  ██║
-   ╚══════╝╚══════╝╚═╝  ╚═╝  ╚═══╝  ╚══════╝╚═╝  ╚═╝    ╚═╝  ╚═╝╚═╝  ╚═╝
-```
+<p align="center">
+  <img src="brand/alpha-hydra-logo.jpg" alt="Alpha Hydra" width="280" />
+</p>
 
-### Self-hosted IoT control plane — MQTT · HTTP · Rules · Alarms · OTA · Dashboards
+### Self-hosted IoT control plane — **One core. Many nodes.**
+
+Repo kỹ thuật: **Server_AH** · Product brand: **Alpha Hydra** · Signature: **AnhHieu**
 
 [![Version](https://img.shields.io/badge/version-0.2.1-0d8f7c?style=for-the-badge)](VERSION)
 [![License](https://img.shields.io/badge/license-MIT-1a2336?style=for-the-badge)](LICENSE)
 [![Stack](https://img.shields.io/badge/Rust-Axum-dea584?style=for-the-badge&logo=rust)](backend/)
 [![UI](https://img.shields.io/badge/Console-React-61dafb?style=for-the-badge&logo=react)](console/)
 [![TLS](https://img.shields.io/badge/TLS-1.3-c53d3d?style=for-the-badge)](docs/security.md)
-[![Author](https://img.shields.io/badge/by-AnnhHieu-0a6f61?style=for-the-badge&logo=github)](https://github.com/annhhieu)
+[![Author](https://img.shields.io/badge/by-AnhHieu-0a6f61?style=for-the-badge&logo=github)](https://github.com/annhhieu)
 
-> **Bạn sở hữu thiết bị. Bạn sở hữu dữ liệu. Bạn sở hữu server.**  
-> Không cloud thuê tháng — stack IoT chạy trên máy thật của bạn: LAN / Tailscale / MQTT TLS.
+> **Alpha** = control plane (lõi tín hiệu). **Hydra** = nhiều device / nhánh trên một thân.  
+> Bạn sở hữu thiết bị, dữ liệu và server — LAN / Tailscale / MQTT TLS.
 
-**Author:** [AnnhHieu](https://github.com/annhhieu) · Embedded Programming Engineer · HBQ Technology  
-**Release:** [`v0.2.1`](CHANGELOG.md) · tag `v0.2.1`
+**Author:** [AnhHieu](https://github.com/annhhieu) · Embedded Programming Engineer · HBQ Technology  
+**Release:** [`v0.2.1`](CHANGELOG.md) · Brand kit: [`brand/`](brand/)
 
 ---
 

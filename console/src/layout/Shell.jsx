@@ -49,10 +49,10 @@ export default function Shell({ title }) {
     <div className={`shell ${collapsed ? "collapsed" : ""}`}>
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <div className="brand-mark">AH</div>
+          <img className="brand-mark-img" src="/brand/alpha-hydra-icon.jpg" alt="Alpha Hydra" />
           <div className="brand-text">
-            <strong>Server_AH</strong>
-            <span>IoT · v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.1.0"}</span>
+            <strong>Alpha Hydra</strong>
+            <span>One core · v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.1"}</span>
           </div>
         </div>
         <div className="nav-scroll">
