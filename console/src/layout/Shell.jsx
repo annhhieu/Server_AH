@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import Icon from "../components/Icon";
 import { clearSession } from "../api";
@@ -38,7 +38,17 @@ const groups = [
 
 export default function Shell({ title }) {
   const navigate = useNavigate();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth <= 960 : false,
+  );
+
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth <= 960) setCollapsed(true);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   function logout() {
     clearSession();
@@ -55,9 +65,10 @@ export default function Shell({ title }) {
               <span className="side-alpha">ALPHA</span>{" "}
               <span className="side-hydra">HYDRA</span>
             </strong>
-            <span>One core · v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.1"}</span>
+            <span className="brand-tag">One core · many nodes</span>
           </div>
         </div>
+
         <div className="nav-scroll">
           {groups.map((g, gi) => (
             <div className="nav-group" key={g.label || `g${gi}`}>
@@ -79,7 +90,12 @@ export default function Shell({ title }) {
             </div>
           ))}
         </div>
+
         <div className="sidebar-foot">
+          <div className="core-chip" title="Control plane">
+            <span className="core-dot" />
+            <span className="core-chip-text">Core live</span>
+          </div>
           <button
             type="button"
             className="tb-icon-btn"
@@ -92,16 +108,23 @@ export default function Shell({ title }) {
       </aside>
 
       <div className="main">
+        <div className="main-atmosphere" aria-hidden />
         <header className="topbar">
           <div className="topbar-left">
+            <div className="topbar-kicker">Control plane</div>
             <div className="topbar-title">{title}</div>
           </div>
           <div className="topbar-right">
-            <button type="button" className="tb-icon-btn" title="Devices" onClick={() => navigate("/devices")}>
+            <button
+              type="button"
+              className="tb-icon-btn"
+              title="Devices"
+              onClick={() => navigate("/devices")}
+            >
               <Icon name="search" />
             </button>
             <div className="user-chip" title="Signed in as admin">
-              <div className="user-avatar">A</div>
+              <div className="user-avatar">α</div>
               <span>admin</span>
             </div>
             <button type="button" className="tb-icon-btn" title="Logout" onClick={logout}>

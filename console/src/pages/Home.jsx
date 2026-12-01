@@ -75,24 +75,53 @@ export default function Home() {
     return Date.now() - new Date(d.last_seen).getTime() < 5 * 60 * 1000;
   }).length;
   const openAlerts = alerts.filter((a) => a.status === "open").length;
+  const activeRules = rules.filter((r) => r.enabled).length;
   const rulesById = Object.fromEntries(rules.map((r) => [r.id, r]));
   const isNewTenant = devices.length === 0;
+  const onlinePct = devices.length ? Math.round((online / devices.length) * 100) : 0;
 
   return (
     <>
-      <PageHeader
-        title="Overview"
-        subtitle={
-          isNewTenant
-            ? "Welcome — connect your first device to see live fleet data"
-            : "Fleet health across devices, alarms, and the rule engine"
-        }
-        actions={
-          <Button variant="primary" icon="add" onClick={() => navigate("/devices")}>
-            Add device
-          </Button>
-        }
-      />
+      <section className="home-hero">
+        <div className="home-hero-copy">
+          <p className="home-hero-brand">
+            <span className="wm-alpha">ALPHA</span> <span className="wm-hydra">HYDRA</span>
+          </p>
+          <h1 className="home-hero-title">One core. Many nodes.</h1>
+          <p className="home-hero-sub">
+            {isNewTenant
+              ? "Welcome — connect your first device to light up the fleet."
+              : "Fleet health across devices, alarms, and the rule engine."}
+          </p>
+          <div className="home-hero-actions">
+            <Button variant="primary" icon="add" onClick={() => navigate("/devices")}>
+              Add device
+            </Button>
+            <Button variant="ghost" icon="dashboard" onClick={() => navigate("/dashboards")}>
+              Dashboards
+            </Button>
+          </div>
+        </div>
+        <div className="home-hero-pulse" aria-hidden>
+          <div className="hero-ring">
+            <img src="/brand/alpha-hydra-icon.jpg" alt="" />
+          </div>
+          <div className="hero-metrics">
+            <div>
+              <strong>{onlinePct}%</strong>
+              <span>nodes online</span>
+            </div>
+            <div>
+              <strong>{openAlerts}</strong>
+              <span>open alarms</span>
+            </div>
+            <div>
+              <strong>{activeRules}</strong>
+              <span>live rules</span>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {isNewTenant && (
         <section className="onboard-card">
@@ -100,10 +129,7 @@ export default function Home() {
             <Icon name="rocket_launch" size={28} />
             <div>
               <h2>Get started in four steps</h2>
-              <p className="muted">
-                Alpha Hydra works like a lightweight ThingsBoard: profiles, devices, rules, then
-                dashboards.
-              </p>
+              <p className="muted">Profiles → devices → rules → dashboards.</p>
             </div>
           </div>
           <div className="onboard-steps">
@@ -117,6 +143,13 @@ export default function Home() {
             ))}
           </div>
         </section>
+      )}
+
+      {!isNewTenant && (
+        <PageHeader
+          title="Overview"
+          subtitle="Live snapshot of the control plane"
+        />
       )}
 
       <div className="stat-grid">
@@ -143,7 +176,7 @@ export default function Home() {
         <StatCard
           icon="account_tree"
           label="Active rules"
-          value={rules.filter((r) => r.enabled).length}
+          value={activeRules}
           onClick={() => navigate("/rules")}
         />
         <StatCard
@@ -218,7 +251,9 @@ export default function Home() {
               {
                 key: "status",
                 label: "Status",
-                render: (a) => <Badge tone={a.status === "open" ? "major" : "idle"}>{a.status}</Badge>,
+                render: (a) => (
+                  <Badge tone={a.status === "open" ? "major" : "idle"}>{a.status}</Badge>
+                ),
               },
               { key: "message", label: "Message" },
             ]}

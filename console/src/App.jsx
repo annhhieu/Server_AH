@@ -78,8 +78,11 @@ function RequireAuth({ children }) {
 
   if (state === "checking") {
     return (
-      <div className="content" style={{ padding: 24 }}>
-        Checking session…
+      <div className="boot-screen">
+        <div className="boot-mark">
+          <img src="/brand/alpha-hydra-icon.jpg" alt="" />
+        </div>
+        <p>Connecting to core…</p>
       </div>
     );
   }
