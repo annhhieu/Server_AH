@@ -1,0 +1,135 @@
+# Virtual campus — 10 devices, multi-sensor realtime profiles
+project:
+  title: "AH Campus Live"
+  description: "Nhà máy / văn phòng AH — giám sát realtime theo khu vực lắp đặt"
+  overview_image: "/sites/campus/overview.jpg"
+
+devices:
+  - key: vf01
+    name: "VF-01 Roof Weather"
+    zone: roof
+    zone_label: "Mái nhà — trạm thời tiết"
+    image: "/sites/campus/roof.jpg"
+    map: { x: 62, y: 18 }
+    interval_ms: 1200
+    sensors:
+      - { key: temperature, unit: C, base: 29.5, jitter: 1.8, walk: 0.08 }
+      - { key: humidity, unit: "%", base: 68, jitter: 6, walk: 0.2 }
+      - { key: pressure, unit: hPa, base: 1008, jitter: 2.5, walk: 0.05 }
+      - { key: wind_speed, unit: m/s, base: 3.2, jitter: 2.0, walk: 0.15, min: 0 }
+      - { key: rain_mm, unit: mm, base: 0.1, jitter: 0.4, walk: 0.05, min: 0 }
+
+  - key: vf02
+    name: "VF-02 Lobby Air Quality"
+    zone: lobby
+    zone_label: "Sảnh chính — chất lượng không khí"
+    image: "/sites/campus/lobby.jpg"
+    map: { x: 48, y: 42 }
+    interval_ms: 1500
+    sensors:
+      - { key: temperature, unit: C, base: 26.0, jitter: 0.6, walk: 0.04 }
+      - { key: humidity, unit: "%", base: 55, jitter: 4, walk: 0.15 }
+      - { key: co2, unit: ppm, base: 620, jitter: 80, walk: 3.0, min: 400 }
+      - { key: pm25, unit: ug/m3, base: 18, jitter: 8, walk: 0.4, min: 1 }
+      - { key: voc, unit: ppb, base: 120, jitter: 40, walk: 1.5, min: 0 }
+
+  - key: vf03
+    name: "VF-03 Server Room"
+    zone: server
+    zone_label: "Phòng server — nhiệt độ / điện rack"
+    image: "/sites/campus/server.jpg"
+    map: { x: 72, y: 38 }
+    interval_ms: 1000
+    sensors:
+      - { key: temperature, unit: C, base: 21.5, jitter: 0.8, walk: 0.05 }
+      - { key: humidity, unit: "%", base: 45, jitter: 3, walk: 0.1 }
+      - { key: rack_power_kw, unit: kW, base: 12.4, jitter: 1.2, walk: 0.08, min: 4 }
+      - { key: door_open, unit: bool, base: 0, jitter: 0, walk: 0, discrete: door }
+
+  - key: vf04
+    name: "VF-04 Cold Warehouse"
+    zone: warehouse
+    zone_label: "Kho lạnh — nhiệt độ bảo quản"
+    image: "/sites/campus/warehouse.jpg"
+    map: { x: 28, y: 55 }
+    interval_ms: 1400
+    sensors:
+      - { key: temperature, unit: C, base: 3.5, jitter: 0.9, walk: 0.06 }
+      - { key: humidity, unit: "%", base: 78, jitter: 5, walk: 0.2 }
+      - { key: door_open, unit: bool, base: 0, jitter: 0, walk: 0, discrete: door }
+      - { key: compressor_on, unit: bool, base: 1, jitter: 0, walk: 0, discrete: compressor }
+
+  - key: vf05
+    name: "VF-05 Parking Gate"
+    zone: parking
+    zone_label: "Cổng gửi xe — barrier / lưu lượng"
+    image: "/sites/campus/parking.jpg"
+    map: { x: 18, y: 78 }
+    interval_ms: 2000
+    sensors:
+      - { key: vehicle_count, unit: count, base: 0, jitter: 0, walk: 0, discrete: counter }
+      - { key: barrier_open, unit: bool, base: 0, jitter: 0, walk: 0, discrete: pulse }
+      - { key: queue_db, unit: dB, base: 58, jitter: 8, walk: 0.5 }
+
+  - key: vf06
+    name: "VF-06 Pump Station"
+    zone: pump
+    zone_label: "Trạm bơm — lưu lượng / rung"
+    image: "/sites/campus/pump.jpg"
+    map: { x: 82, y: 70 }
+    interval_ms: 1100
+    sensors:
+      - { key: flow_lpm, unit: L/min, base: 85, jitter: 12, walk: 0.8, min: 0 }
+      - { key: pressure_bar, unit: bar, base: 3.6, jitter: 0.35, walk: 0.03, min: 0.5 }
+      - { key: pump_on, unit: bool, base: 1, jitter: 0, walk: 0, discrete: pump }
+      - { key: vibration_mms, unit: mm/s, base: 2.1, jitter: 0.8, walk: 0.05, min: 0.2 }
+
+  - key: vf07
+    name: "VF-07 Main Energy Meter"
+    zone: energy
+    zone_label: "Phòng điện — công tơ tổng"
+    image: "/sites/campus/energy.jpg"
+    map: { x: 58, y: 58 }
+    interval_ms: 1300
+    sensors:
+      - { key: voltage, unit: V, base: 228, jitter: 4, walk: 0.1 }
+      - { key: current, unit: A, base: 42, jitter: 6, walk: 0.25, min: 5 }
+      - { key: power_kw, unit: kW, base: 9.5, jitter: 1.4, walk: 0.08, min: 1 }
+      - { key: energy_kwh, unit: kWh, base: 18420, jitter: 0, walk: 0, discrete: energy }
+
+  - key: vf08
+    name: "VF-08 Fire Zone A"
+    zone: fire
+    zone_label: "Hành lang A — cháy / khói"
+    image: "/sites/campus/fire.jpg"
+    map: { x: 40, y: 32 }
+    interval_ms: 1600
+    sensors:
+      - { key: smoke_pct, unit: "%", base: 2, jitter: 1.5, walk: 0.05, min: 0, max: 100 }
+      - { key: heat_c, unit: C, base: 27, jitter: 1.2, walk: 0.06 }
+      - { key: flame_detect, unit: bool, base: 0, jitter: 0, walk: 0, discrete: rare_alarm }
+
+  - key: vf09
+    name: "VF-09 Meeting Room"
+    zone: meeting
+    zone_label: "Phòng họp — occupancy / CO₂"
+    image: "/sites/campus/meeting.jpg"
+    map: { x: 55, y: 28 }
+    interval_ms: 1800
+    sensors:
+      - { key: occupancy, unit: people, base: 2, jitter: 0, walk: 0, discrete: occupancy }
+      - { key: co2, unit: ppm, base: 780, jitter: 90, walk: 4, min: 420 }
+      - { key: lux, unit: lx, base: 420, jitter: 80, walk: 2, min: 20 }
+      - { key: temperature, unit: C, base: 25.5, jitter: 0.7, walk: 0.04 }
+
+  - key: vf10
+    name: "VF-10 Outdoor Tank"
+    zone: tank
+    zone_label: "Bồn nước ngoài trời — mức / rò"
+    image: "/sites/campus/tank.jpg"
+    map: { x: 88, y: 48 }
+    interval_ms: 1700
+    sensors:
+      - { key: level_pct, unit: "%", base: 72, jitter: 1.5, walk: 0.08, min: 5, max: 100 }
+      - { key: water_temp, unit: C, base: 28, jitter: 1.0, walk: 0.05 }
+      - { key: leak_detect, unit: bool, base: 0, jitter: 0, walk: 0, discrete: rare_alarm }

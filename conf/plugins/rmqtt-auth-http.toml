@@ -1,0 +1,25 @@
+##--------------------------------------------------------------------
+## rmqtt-auth-http → ah-ingest device credential check
+##--------------------------------------------------------------------
+
+http_timeout = "5s"
+http_headers.accept = "*/*"
+http_headers.Cache-Control = "no-cache"
+http_headers.User-Agent = "RMQTT/Server_AH"
+http_headers.Connection = "keep-alive"
+
+disconnect_if_pub_rejected = true
+disconnect_if_expiry = false
+deny_if_error = true
+
+## Authentication (device_id + token, or loopback superuser)
+http_auth_req.url = "http://127.0.0.1:8081/mqtt/auth"
+http_auth_req.method = "post"
+http_auth_req.headers = { content-type = "application/x-www-form-urlencoded" }
+http_auth_req.params = { clientid = "%c", username = "%u", password = "%P", protocol = "%r", ipaddr = "%a" }
+
+## ACL (devices locked to ah/v1/{id}/… ; loopback allow-all)
+http_acl_req.url = "http://127.0.0.1:8081/mqtt/acl"
+http_acl_req.method = "post"
+http_acl_req.headers = { content-type = "application/x-www-form-urlencoded" }
+http_acl_req.params = { access = "%A", username = "%u", clientid = "%c", ipaddr = "%a", topic = "%t", protocol = "%r" }

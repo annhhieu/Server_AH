@@ -1,0 +1,97 @@
+project:
+  title: "Nhà trọ Live"
+  description: "Kiểm soát điện AC và khối nước — 10 phòng đang hoạt động"
+  overview_image: "/sites/motel/overview.jpg"
+
+# 10 phòng nhà trọ — mỗi phòng 1 gateway đo + relay AC / van nước
+rooms:
+  - key: p01
+    name: "NT-P01 Tầng 1"
+    floor: 1
+    room_no: 1
+    tenant_label: "Phòng 01"
+    map: { x: 18, y: 62 }
+    ac_rated_w: 900
+    water_base_m3: 42.3
+    occupied: true
+  - key: p02
+    name: "NT-P02 Tầng 1"
+    floor: 1
+    room_no: 2
+    tenant_label: "Phòng 02"
+    map: { x: 32, y: 62 }
+    ac_rated_w: 1200
+    water_base_m3: 38.1
+    occupied: true
+  - key: p03
+    name: "NT-P03 Tầng 1"
+    floor: 1
+    room_no: 3
+    tenant_label: "Phòng 03"
+    map: { x: 46, y: 62 }
+    ac_rated_w: 900
+    water_base_m3: 51.7
+    occupied: true
+  - key: p04
+    name: "NT-P04 Tầng 1"
+    floor: 1
+    room_no: 4
+    tenant_label: "Phòng 04"
+    map: { x: 60, y: 62 }
+    ac_rated_w: 1500
+    water_base_m3: 29.4
+    occupied: false
+  - key: p05
+    name: "NT-P05 Tầng 1"
+    floor: 1
+    room_no: 5
+    tenant_label: "Phòng 05"
+    map: { x: 74, y: 62 }
+    ac_rated_w: 900
+    water_base_m3: 44.0
+    occupied: true
+  - key: p06
+    name: "NT-P06 Tầng 2"
+    floor: 2
+    room_no: 6
+    tenant_label: "Phòng 06"
+    map: { x: 18, y: 34 }
+    ac_rated_w: 1200
+    water_base_m3: 36.8
+    occupied: true
+  - key: p07
+    name: "NT-P07 Tầng 2"
+    floor: 2
+    room_no: 7
+    tenant_label: "Phòng 07"
+    map: { x: 32, y: 34 }
+    ac_rated_w: 900
+    water_base_m3: 47.2
+    occupied: true
+  - key: p08
+    name: "NT-P08 Tầng 2"
+    floor: 2
+    room_no: 8
+    tenant_label: "Phòng 08"
+    map: { x: 46, y: 34 }
+    ac_rated_w: 1500
+    water_base_m3: 33.5
+    occupied: true
+  - key: p09
+    name: "NT-P09 Tầng 2"
+    floor: 2
+    room_no: 9
+    tenant_label: "Phòng 09"
+    map: { x: 60, y: 34 }
+    ac_rated_w: 900
+    water_base_m3: 40.9
+    occupied: false
+  - key: p10
+    name: "NT-P10 Tầng 2"
+    floor: 2
+    room_no: 10
+    tenant_label: "Phòng 10"
+    map: { x: 74, y: 34 }
+    ac_rated_w: 1200
+    water_base_m3: 55.1
+    occupied: true

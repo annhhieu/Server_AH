@@ -1,0 +1,83 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { api, setBootId, setKey, setTenantId } from "../api";
+import { Button, Field } from "../components/ui";
+
+export default function Login() {
+  const navigate = useNavigate();
+  const [username, setUsername] = useState("admin");
+  const [password, setPassword] = useState("");
+  const [showPass, setShowPass] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const resp = await api("/api/v1/auth/login", {
+        method: "POST",
+        key: "",
+        body: { email: username.trim(), password },
+      });
+      setKey(resp.api_key);
+      setTenantId(resp.tenant_id);
+      if (resp.boot_id) setBootId(resp.boot_id);
+      navigate("/");
+    } catch (err) {
+      setError(err.message || "Login failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="login-page">
+      <div className="login-shell">
+        <form className="login-card" onSubmit={onSubmit} autoComplete="on">
+          <div className="login-brand">
+            <span className="mark">AH</span>
+            <strong>Server_AH</strong>
+            <p className="hint">Sign in to the control plane</p>
+          </div>
+
+          <div className="stack">
+            <Field label="Email / Username">
+              <input
+                className="tb-input"
+                name="username"
+                autoComplete="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                required
+                autoFocus
+              />
+            </Field>
+            <Field label="Password">
+              <div className="pass-row">
+                <input
+                  className="tb-input"
+                  name="password"
+                  type={showPass ? "text" : "password"}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+                <Button type="button" variant="ghost" onClick={() => setShowPass((v) => !v)}>
+                  {showPass ? "Hide" : "Show"}
+                </Button>
+              </div>
+            </Field>
+            <Button type="submit" variant="primary" className="login-submit" disabled={busy}>
+              {busy ? "Signing in…" : "Sign in"}
+            </Button>
+            {error && <p className="err">{error}</p>}
+          </div>
+        </form>
+      </div>
+      <p className="login-footer-note">MQTT · RULES · OTA · TELEMETRY</p>
+    </div>
+  );
+}

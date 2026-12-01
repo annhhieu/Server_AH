@@ -1,0 +1,70 @@
+# Full stack when Docker is available.
+# Without Docker (this machine today): ./scripts/dev-up.sh
+
+services:
+  rmqtt:
+    image: rmqtt/rmqtt:0.24.0
+    ports:
+      - "1883:1883"
+      - "6060:6060"
+    volumes:
+      - ./runtime/rmqtt/etc/rmqtt.toml:/opt/rmqtt/etc/rmqtt.toml:ro
+      - ./runtime/rmqtt/etc/plugins:/opt/rmqtt/etc/plugins:ro
+    working_dir: /opt/rmqtt
+    command: ["/usr/local/bin/rmqttd", "-f", "etc/rmqtt.toml"]
+
+  ah-ingest:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        BIN: ah-ingest
+    environment:
+      DATABASE_URL: sqlite:/data/server_ah.db
+      MIGRATIONS_DIR: /migrations
+      MQTT_HOST: rmqtt
+      MQTT_PORT: "1883"
+      INGEST_LISTEN: 0.0.0.0:8081
+    ports:
+      - "8081:8081"
+    volumes:
+      - ah_data:/data
+      - ./migrations:/migrations:ro
+    depends_on:
+      - rmqtt
+
+  ah-api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        BIN: ah-api
+    environment:
+      DATABASE_URL: sqlite:/data/server_ah.db
+      MIGRATIONS_DIR: /migrations
+      MQTT_HOST: rmqtt
+      MQTT_PORT: "1883"
+      API_LISTEN: 0.0.0.0:8090
+      ADMIN_API_KEY: ah_admin_dev_change_me
+    ports:
+      - "8090:8090"
+    volumes:
+      - ah_data:/data
+      - ./migrations:/migrations:ro
+    depends_on:
+      - rmqtt
+      - ah-ingest
+
+  console:
+    image: node:22-alpine
+    working_dir: /app
+    volumes:
+      - ./console:/app
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5173"
+    ports:
+      - "5173:5173"
+    depends_on:
+      - ah-api
+
+volumes:
+  ah_data:

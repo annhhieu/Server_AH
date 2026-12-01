@@ -1,0 +1,41 @@
+# Build / deps
+/target/
+backend/target/
+console/node_modules/
+console/dist/
+
+# Local runtime & data (HDD / NVMe)
+data/
+runtime/
+*.db
+*.db-*
+*.out
+.env
+.env.*
+conf/storage.env
+certs/ca/
+
+# Secrets & local TLS
+**/server_security_key.txt
+certs/**/*.crt
+certs/**/*.key
+certs/**/*.pem
+!certs/.gitkeep
+
+# Vendor binaries (download via scripts)
+.tools/
+
+# Editor / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Python fleets
+examples/**/.venv/
+examples/**/runtime/
+examples/**/config.env
+examples/**/__pycache__/
+**/credentials.json
+**/dashboard.json
+scripts/rmqtt-dist

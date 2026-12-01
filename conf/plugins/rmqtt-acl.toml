@@ -1,0 +1,7 @@
+disconnect_if_pub_rejected = true
+
+# Terminal deny-all so undecided auth (ignore) cannot CONNECT.
+# Real allow comes from rmqtt-auth-http (loopback superuser / device token).
+rules = [
+    ["deny", "all"]
+]

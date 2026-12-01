@@ -1,0 +1,10 @@
+queue_capacity = 100_000
+concurrency_limit = 64
+urls = ["http://127.0.0.1:8081/mqtt/webhook"]
+http_timeout = "8s"
+retry_max_elapsed_time = "60s"
+retry_multiplier = 2.5
+
+rule.client_connected = [{action = "client_connected"}]
+rule.client_disconnected = [{action = "client_disconnected"}]
+rule.message_publish = [{action = "message_publish", topics=["ah/v1/#"] }]

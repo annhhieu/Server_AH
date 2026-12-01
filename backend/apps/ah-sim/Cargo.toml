@@ -1,0 +1,21 @@
+[package]
+name = "ah-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ah-sim"
+path = "src/main.rs"
+
+[dependencies]
+ah-domain = { workspace = true }
+anyhow = { workspace = true }
+chrono = { workspace = true }
+rumqttc = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true }
+rand = { workspace = true }
