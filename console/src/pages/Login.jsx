@@ -38,14 +38,20 @@ export default function Login() {
         <form className="login-card" onSubmit={onSubmit} autoComplete="on">
           <div className="login-brand">
             <img
-              className="login-logo"
-              src="/brand/alpha-hydra-logo.jpg"
-              alt="Alpha Hydra"
+              className="login-mark"
+              src="/brand/alpha-hydra-icon.jpg"
+              alt=""
+              width={88}
+              height={88}
             />
-            <p className="hint">One core. Many nodes. · IoT control plane</p>
+            <div className="login-wordmark" aria-label="Alpha Hydra">
+              <span className="wm-alpha">ALPHA</span>
+              <span className="wm-hydra">HYDRA</span>
+            </div>
+            <p className="login-tag">One core. Many nodes.</p>
           </div>
 
-          <div className="stack">
+          <div className="login-form">
             <Field label="Email / Username">
               <input
                 className="tb-input"
@@ -78,11 +84,12 @@ export default function Login() {
             </Button>
             {error && <p className="err">{error}</p>}
           </div>
+
+          <p className="login-sign">AnhHieu</p>
         </form>
       </div>
       <p className="login-footer-note">
-        Alpha Hydra v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.1"} · AnhHieu ·
-        MQTT · RULES · OTA
+        v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.1"} · MQTT · RULES · OTA
       </p>
     </div>
   );

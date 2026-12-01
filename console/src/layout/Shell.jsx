@@ -49,9 +49,12 @@ export default function Shell({ title }) {
     <div className={`shell ${collapsed ? "collapsed" : ""}`}>
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <img className="brand-mark-img" src="/brand/alpha-hydra-icon.jpg" alt="Alpha Hydra" />
+          <img className="brand-mark-img" src="/brand/alpha-hydra-icon.jpg" alt="" />
           <div className="brand-text">
-            <strong>Alpha Hydra</strong>
+            <strong>
+              <span className="side-alpha">ALPHA</span>{" "}
+              <span className="side-hydra">HYDRA</span>
+            </strong>
             <span>One core · v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.1"}</span>
           </div>
         </div>

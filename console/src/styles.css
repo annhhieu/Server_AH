@@ -1,35 +1,36 @@
-/* Server_AH — industrial IoT console */
+/* Alpha Hydra console — matches brand mark (black · teal · white) */
 :root {
-  --ink: #0c1222;
-  --ink-2: #1a2336;
-  --ink-3: #2a3548;
-  --muted: #5b677a;
-  --faint: #8b96a8;
-  --line: rgba(15, 23, 42, 0.08);
-  --line-strong: rgba(15, 23, 42, 0.14);
-  --surface: #ffffff;
-  --surface-2: #f4f6f9;
-  --bg: #e8edf4;
+  --ink: #e8eef8;
+  --ink-2: #c5cedd;
+  --ink-3: #9aa8bc;
+  --muted: #8b9aaf;
+  --faint: #6b7a90;
+  --line: rgba(232, 238, 248, 0.08);
+  --line-strong: rgba(232, 238, 248, 0.14);
+  --surface: #121820;
+  --surface-2: #0c1018;
+  --surface-3: #1a222e;
+  --bg: #070a0f;
   --accent: #0d8f7c;
-  --accent-2: #0a6f61;
-  --accent-soft: rgba(13, 143, 124, 0.12);
-  --accent-glow: rgba(13, 143, 124, 0.35);
-  --ok: #159a5a;
-  --ok-soft: rgba(21, 154, 90, 0.12);
-  --warn: #c47a12;
-  --warn-soft: rgba(196, 122, 18, 0.14);
-  --danger: #c53d3d;
-  --danger-soft: rgba(197, 61, 61, 0.12);
-  --crit: #a81818;
-  --major: #c45f12;
-  --minor: #b8961a;
-  --indeterminate: #6b7280;
+  --accent-2: #2dd4bf;
+  --accent-soft: rgba(13, 143, 124, 0.16);
+  --accent-glow: rgba(45, 212, 191, 0.35);
+  --ok: #22c55e;
+  --ok-soft: rgba(34, 197, 94, 0.14);
+  --warn: #eab308;
+  --warn-soft: rgba(234, 179, 8, 0.14);
+  --danger: #f07178;
+  --danger-soft: rgba(240, 113, 120, 0.14);
+  --crit: #ef4444;
+  --major: #f59e0b;
+  --minor: #eab308;
+  --indeterminate: #94a3b8;
   --sidebar-w: 248px;
   --topbar-h: 60px;
-  --radius: 10px;
-  --radius-sm: 6px;
-  --shadow-sm: 0 1px 2px rgba(12, 18, 34, 0.04), 0 1px 3px rgba(12, 18, 34, 0.06);
-  --shadow-md: 0 4px 16px rgba(12, 18, 34, 0.08), 0 1px 3px rgba(12, 18, 34, 0.04);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 12px 40px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(13, 143, 124, 0.12);
   --font-ui: "Figtree", "Segoe UI", sans-serif;
   --font-display: "Sora", "Figtree", sans-serif;
   font-family: var(--font-ui);
@@ -38,6 +39,7 @@
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  color-scheme: dark;
 }
 
 * {
@@ -123,10 +125,9 @@ textarea {
   flex-direction: column;
   color: #e8eef8;
   background:
-    radial-gradient(ellipse 120% 80% at 0% 0%, rgba(13, 143, 124, 0.22), transparent 55%),
-    radial-gradient(ellipse 90% 60% at 100% 100%, rgba(56, 100, 180, 0.18), transparent 50%),
-    linear-gradient(165deg, #0c1222 0%, #121a2c 48%, #0e1624 100%);
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
+    radial-gradient(ellipse 100% 70% at 0% 0%, rgba(13, 143, 124, 0.28), transparent 55%),
+    linear-gradient(180deg, #05070b 0%, #0a0e14 55%, #070a0f 100%);
+  border-right: 1px solid rgba(45, 212, 191, 0.1);
 }
 
 .sidebar-brand {
@@ -169,17 +170,24 @@ textarea {
 .brand-text strong {
   display: block;
   font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   color: #fff;
 }
-.brand-text span {
+.brand-text .side-alpha {
+  color: #fff;
+}
+.brand-text .side-hydra {
+  color: #2dd4bf;
+}
+.brand-text > span {
   display: block;
   font-size: 11px;
   color: rgba(232, 238, 248, 0.5);
   font-weight: 500;
   margin-top: 1px;
+  letter-spacing: 0.02em;
 }
 .shell.collapsed .brand-text {
   display: none;
@@ -269,17 +277,17 @@ textarea {
   flex-direction: column;
   min-height: 100vh;
   background:
-    radial-gradient(ellipse 70% 40% at 90% -10%, rgba(13, 143, 124, 0.08), transparent 50%),
-    radial-gradient(ellipse 50% 35% at -5% 20%, rgba(80, 120, 200, 0.06), transparent 45%),
-    linear-gradient(180deg, #eef2f7 0%, var(--bg) 40%, #e4eaf2 100%);
+    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(13, 143, 124, 0.14), transparent 50%),
+    radial-gradient(ellipse 40% 30% at 0% 80%, rgba(13, 143, 124, 0.08), transparent 45%),
+    linear-gradient(180deg, #0a0e14 0%, var(--bg) 45%, #05070b 100%);
   background-attachment: fixed;
 }
 
 .topbar {
   height: var(--topbar-h);
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--line);
+  background: rgba(8, 12, 18, 0.82);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(45, 212, 191, 0.1);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -357,8 +365,8 @@ textarea {
   transition: background 0.15s, color 0.15s;
 }
 .tb-icon-btn:hover {
-  background: rgba(12, 18, 34, 0.05);
-  color: var(--ink);
+  background: rgba(45, 212, 191, 0.1);
+  color: var(--accent-2);
 }
 .sidebar .tb-icon-btn {
   color: rgba(232, 238, 248, 0.55);
@@ -414,7 +422,7 @@ textarea {
   gap: 12px;
   padding: 14px 18px;
   border-bottom: 1px solid var(--line);
-  background: linear-gradient(180deg, #fafbfc, #fff);
+  background: linear-gradient(180deg, #161d28, #121820);
 }
 .tb-panel-head h2 {
   margin: 0;
@@ -698,7 +706,7 @@ textarea.tb-input {
   padding: 0 12px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--ink);
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -864,7 +872,7 @@ textarea.tb-input,
   font-weight: 500;
 }
 
-/* ========== Login ========== */
+/* ========== Login — one surface with the mark (not poster + form) ========== */
 .login-page {
   min-height: 100vh;
   display: grid;
@@ -872,85 +880,143 @@ textarea.tb-input,
   padding: 32px 20px;
   position: relative;
   overflow: hidden;
-  background: #0c1222;
+  background: #000;
 }
 
 .login-page::before {
   content: "";
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(ellipse 80% 60% at 20% 30%, rgba(13, 143, 124, 0.28), transparent 55%),
-    radial-gradient(ellipse 70% 50% at 85% 70%, rgba(56, 100, 180, 0.22), transparent 50%),
-    radial-gradient(ellipse 50% 40% at 50% 100%, rgba(20, 184, 166, 0.12), transparent 60%),
-    linear-gradient(160deg, #0a0f1a 0%, #121a2c 50%, #0e1520 100%);
-  animation: soft-pulse 8s ease-in-out infinite;
-}
-
-.login-page::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, #000 20%, transparent 75%);
+  background: radial-gradient(
+    ellipse 55% 45% at 50% 38%,
+    rgba(13, 143, 124, 0.35),
+    transparent 70%
+  );
   pointer-events: none;
 }
 
 .login-shell {
   position: relative;
   z-index: 1;
-  width: min(400px, 100%);
-  animation: fade-up 0.5s ease both;
+  width: min(380px, 100%);
+  animation: fade-up 0.45s ease both;
 }
 
 .login-card {
-  background: rgba(255, 255, 255, 0.96);
-  border-radius: 16px;
+  background: #000;
+  border-radius: 20px;
   padding: 36px 32px 28px;
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.08),
-    0 24px 48px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(45, 212, 191, 0.22);
+  box-shadow: 0 0 60px rgba(13, 143, 124, 0.2);
 }
 
 .login-brand {
   text-align: center;
-  margin-bottom: 22px;
+  margin-bottom: 28px;
 }
-.login-brand .login-logo {
+.login-mark {
   display: block;
-  width: min(100%, 220px);
-  height: auto;
-  margin: 0 auto 14px;
-  border-radius: 16px;
-  box-shadow: var(--shadow-md);
-  border: 1px solid var(--line);
+  width: 88px;
+  height: 88px;
+  margin: 0 auto 18px;
+  border-radius: 18px;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.35), 0 0 28px rgba(13, 143, 124, 0.35);
 }
-.login-brand .hint {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
+.login-wordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  line-height: 1;
+}
+.wm-alpha,
+.wm-hydra {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 28px;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+}
+.wm-alpha {
+  color: #fff;
+}
+.wm-hydra {
+  color: #2dd4bf;
+}
+.login-tag {
+  margin: 12px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(232, 238, 248, 0.45);
+  text-indent: 0.22em;
 }
 
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.login-form .tb-field-label {
+  color: rgba(232, 238, 248, 0.5);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.login-form .tb-input {
+  background: #05070b;
+  border: 1px solid rgba(45, 212, 191, 0.28);
+  color: #e8eef8;
+  border-radius: 10px;
+  height: 44px;
+}
+.login-form .tb-input:focus {
+  border-color: #2dd4bf;
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.2);
+}
+.login-form .tb-btn-ghost {
+  color: #2dd4bf;
+  border-color: rgba(45, 212, 191, 0.35);
+  background: transparent;
+  height: 44px;
+}
+.login-form .tb-btn-ghost:hover:not(:disabled) {
+  background: rgba(45, 212, 191, 0.1);
+  border-color: #2dd4bf;
+}
 .login-submit {
   width: 100%;
-  height: 42px;
-  margin-top: 4px;
+  height: 46px;
+  margin-top: 6px;
   font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #14b8a6, #0d8f7c) !important;
+  box-shadow: 0 0 24px rgba(13, 143, 124, 0.4) !important;
+}
+
+.login-sign {
+  margin: 22px 0 0;
+  text-align: center;
+  font-family: "Segoe Script", "Apple Chancery", cursive;
+  font-size: 18px;
+  color: #2dd4bf;
+  opacity: 0.9;
 }
 
 .login-footer-note {
   position: relative;
   z-index: 1;
-  margin: 20px 0 0;
+  margin: 18px 0 0;
   text-align: center;
-  color: rgba(232, 238, 248, 0.4);
-  font-size: 12px;
+  color: rgba(232, 238, 248, 0.35);
+  font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 /* ========== Tabs / misc ========== */
@@ -1085,7 +1151,7 @@ textarea.tb-input,
   gap: 10px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
-  background: linear-gradient(180deg, #fafbfc, #fff);
+  background: linear-gradient(180deg, #161d28, #121820);
 }
 .db-widget-title {
   display: flex;
@@ -1361,8 +1427,8 @@ textarea.tb-input,
   transition: border-color 0.15s, background 0.15s;
 }
 .fleet-row:hover {
-  border-color: rgba(13, 143, 124, 0.35);
-  background: #fff;
+  border-color: rgba(13, 143, 124, 0.45);
+  background: var(--surface-3);
   text-decoration: none;
 }
 .fleet-row-head {
@@ -1493,7 +1559,7 @@ textarea.tb-input,
   font-family: var(--font-display);
   padding: 3px 8px;
   border-radius: 999px;
-  background: #fff;
+  background: var(--surface-3);
   border: 1px solid var(--line);
   color: var(--ink);
 }
