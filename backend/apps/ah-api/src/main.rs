@@ -439,11 +439,33 @@ async fn login(
     clear_login_failures(&state, &identity).await;
     let ctx = ctx.unwrap();
 
-    let (_id, key) = state
-        .store
-        .create_api_key(&ctx.user_id, &ctx.tenant_id, "session", ctx.role)
-        .await
-        .map_err(internal)?;
+    // Session key insert can hit SQLITE_BUSY under live fleet ingest on NTFS — retry.
+    let mut key = None;
+    let mut last_err = None;
+    for attempt in 0..5 {
+        match state
+            .store
+            .create_api_key(&ctx.user_id, &ctx.tenant_id, "session", ctx.role)
+            .await
+        {
+            Ok((_id, k)) => {
+                key = Some(k);
+                break;
+            }
+            Err(err) => {
+                let msg = err.to_string();
+                last_err = Some(err);
+                if msg.contains("database is locked") || msg.contains("SQLITE_BUSY") {
+                    tokio::time::sleep(Duration::from_millis(250 * (attempt + 1) as u64)).await;
+                    continue;
+                }
+                return Err(internal(last_err.take().unwrap()));
+            }
+        }
+    }
+    let key = key.ok_or_else(|| {
+        internal(last_err.unwrap_or_else(|| anyhow::anyhow!("create session key failed")))
+    })?;
     Ok(Json(json!({
         "user_id": ctx.user_id,
         "tenant_id": ctx.tenant_id,

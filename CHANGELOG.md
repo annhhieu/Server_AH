@@ -19,6 +19,18 @@ Cách đọc tag Git: `v0.1.0` = bản phát hành 0.1.0 trên GitHub Releases /
 
 ---
 
+## [0.2.1] — 2026-12-01
+
+### Fixed
+
+- Login `SQLITE_BUSY` under live fleet ingest on NTFS/HDD: per-connection `busy_timeout`, busy-retry on session key create, smaller SQLite pools
+
+### Changed
+
+- README rewritten for a sharper product landing (architecture, capability matrix, transports)
+
+---
+
 ## [0.2.0] — 2026-12-01
 
 ### Added
@@ -63,6 +75,7 @@ Cách đọc tag Git: `v0.1.0` = bản phát hành 0.1.0 trên GitHub Releases /
 - Examples tách server: `AH_VirtualFleet`, `AH_MotelFleet`
 - Docs: architecture, security, remote-devices, storage, dashboards
 
-[Unreleased]: https://github.com/annhhieu/Server_AH/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/annhhieu/Server_AH/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/annhhieu/Server_AH/releases/tag/v0.2.1
 [0.2.0]: https://github.com/annhhieu/Server_AH/releases/tag/v0.2.0
 [0.1.0]: https://github.com/annhhieu/Server_AH/releases/tag/v0.1.0

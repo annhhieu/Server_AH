@@ -124,27 +124,36 @@ impl Store {
         };
 
         let pool = SqlitePoolOptions::new()
-            // Fewer writers reduce SQLITE_BUSY on NTFS/HDD volumes.
-            .max_connections(4)
+            // API + ingest share one NTFS file — keep pools tiny to cut SQLITE_BUSY.
+            .max_connections(2)
+            .acquire_timeout(std::time::Duration::from_secs(30))
+            .after_connect(|conn, _meta| {
+                Box::pin(async move {
+                    // Must run on EVERY pooled connection (pool-level PRAGMA only hits one).
+                    sqlx::query("PRAGMA foreign_keys = ON;")
+                        .execute(&mut *conn)
+                        .await?;
+                    sqlx::query("PRAGMA busy_timeout = 60000;")
+                        .execute(&mut *conn)
+                        .await?;
+                    sqlx::query("PRAGMA synchronous = NORMAL;")
+                        .execute(&mut *conn)
+                        .await?;
+                    sqlx::query("PRAGMA wal_autocheckpoint = 1000;")
+                        .execute(&mut *conn)
+                        .await?;
+                    sqlx::query("PRAGMA temp_store = MEMORY;")
+                        .execute(&mut *conn)
+                        .await?;
+                    Ok(())
+                })
+            })
             .connect(&url)
             .await
             .context("connect sqlite")?;
 
-        sqlx::query("PRAGMA foreign_keys = ON;")
-            .execute(&pool)
-            .await?;
+        // journal_mode is persistent / process-wide — set once.
         sqlx::query("PRAGMA journal_mode = WAL;")
-            .execute(&pool)
-            .await?;
-        // Wait up to 30s on lock contention (API + ingest + fleets on NTFS/HDD).
-        sqlx::query("PRAGMA busy_timeout = 30000;")
-            .execute(&pool)
-            .await?;
-        sqlx::query("PRAGMA synchronous = NORMAL;")
-            .execute(&pool)
-            .await?;
-        // Keep WAL from ballooning on slow/NTFS volumes (was 60GB unchecked).
-        sqlx::query("PRAGMA wal_autocheckpoint = 1000;")
             .execute(&pool)
             .await?;
 
@@ -595,17 +604,32 @@ impl Store {
         let id = format!("key_{}", Uuid::new_v4().simple());
         let raw = generate_token();
         let now = Utc::now();
-        sqlx::query(
-            "INSERT INTO api_keys (id, user_id, tenant_id, name, key_hash, role, created_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
-        )
-        .bind(&id)
-        .bind(user_id)
-        .bind(tenant_id)
-        .bind(name)
-        .bind(hash_token(&raw))
-        .bind(role.as_str())
-        .bind(now.to_rfc3339())
-        .execute(&self.pool)
+        // Login path — retry through NTFS lock storms from live MQTT ingest.
+        with_busy_retry("create_api_key", || {
+            let id = id.clone();
+            let user_id = user_id.to_string();
+            let tenant_id = tenant_id.to_string();
+            let name = name.to_string();
+            let hash = hash_token(&raw);
+            let role = role.as_str().to_string();
+            let ts = now.to_rfc3339();
+            let pool = self.pool.clone();
+            async move {
+                sqlx::query(
+                    "INSERT INTO api_keys (id, user_id, tenant_id, name, key_hash, role, created_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
+                )
+                .bind(&id)
+                .bind(&user_id)
+                .bind(&tenant_id)
+                .bind(&name)
+                .bind(&hash)
+                .bind(&role)
+                .bind(&ts)
+                .execute(&pool)
+                .await?;
+                Ok(())
+            }
+        })
         .await?;
         Ok((id, raw))
     }
@@ -2363,6 +2387,33 @@ fn verify_password(password: &str, stored: &str) -> bool {
     // Legacy peppered SHA-256 (pre-0.2.0)
     let legacy = hash_token(&format!("ah$v1$server_ah${password}"));
     constant_time_eq(stored, &legacy)
+}
+
+async fn with_busy_retry<F, Fut, T>(label: &str, mut make: F) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let mut attempt = 0u32;
+    loop {
+        match make().await {
+            Ok(v) => return Ok(v),
+            Err(err) => {
+                let msg = err.to_string();
+                let busy = msg.contains("database is locked")
+                    || msg.contains("SQLITE_BUSY")
+                    || msg.contains("code: 5)");
+                if busy && attempt < 8 {
+                    attempt += 1;
+                    let delay_ms = 80u64 * u64::from(attempt).pow(2);
+                    tracing::warn!(%label, attempt, delay_ms, "sqlite busy — retry");
+                    tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                    continue;
+                }
+                return Err(err);
+            }
+        }
+    }
 }
 
 fn constant_time_eq(a: &str, b: &str) -> bool {

@@ -1,168 +1,208 @@
 # Server_AH
 
-**Personal IoT control-plane** — tự host, kiểu ThingsBoard CE: thiết bị MQTT, telemetry, shadow, rule/alarm, OTA, dashboard HTTPS.
+```text
+   ███████╗███████╗██████╗ ██╗   ██╗███████╗██████╗      █████╗ ██╗  ██╗
+   ██╔════╝██╔════╝██╔══██╗██║   ██║██╔════╝██╔══██╗    ██╔══██╗██║  ██║
+   ███████╗█████╗  ██████╔╝██║   ██║█████╗  ██████╔╝    ███████║███████║
+   ╚════██║██╔══╝  ██╔══██╗╚██╗ ██╔╝██╔══╝  ██╔══██╗    ██╔══██║██╔══██║
+   ███████║███████╗██║  ██║ ╚████╔╝ ███████╗██║  ██║    ██║  ██║██║  ██║
+   ╚══════╝╚══════╝╚═╝  ╚═╝  ╚═══╝  ╚══════╝╚═╝  ╚═╝    ╚═╝  ╚═╝╚═╝  ╚═╝
+```
 
-**Version:** `0.1.0` · xem [`VERSION`](VERSION) · [`CHANGELOG.md`](CHANGELOG.md) · tag Git `v0.1.0`
+### Self-hosted IoT control plane — MQTT · HTTP · Rules · Alarms · OTA · Dashboards
 
-> Tác giả: **[AnnhHieu](https://github.com/annhhieu)** (`annhhieu`)  
-> Embedded Programming Engineer · HBQ Technology  
-> Repo cá nhân — thiết kế, triển khai và vận hành trên máy thật (LAN / Tailscale / MQTT).
+[![Version](https://img.shields.io/badge/version-0.2.1-0d8f7c?style=for-the-badge)](VERSION)
+[![License](https://img.shields.io/badge/license-MIT-1a2336?style=for-the-badge)](LICENSE)
+[![Stack](https://img.shields.io/badge/Rust-Axum-dea584?style=for-the-badge&logo=rust)](backend/)
+[![UI](https://img.shields.io/badge/Console-React-61dafb?style=for-the-badge&logo=react)](console/)
+[![TLS](https://img.shields.io/badge/TLS-1.3-c53d3d?style=for-the-badge)](docs/security.md)
+[![Author](https://img.shields.io/badge/by-AnnhHieu-0a6f61?style=for-the-badge&logo=github)](https://github.com/annhhieu)
 
----
+> **Bạn sở hữu thiết bị. Bạn sở hữu dữ liệu. Bạn sở hữu server.**  
+> Không cloud thuê tháng — stack IoT chạy trên máy thật của bạn: LAN / Tailscale / MQTT TLS.
 
-## Đây là gì?
-
-Server_AH là stack IoT mình xây để **làm chủ dữ liệu thiết bị tại nhà / lab / nhà trọ**, không phụ thuộc cloud thương mại:
-
-| Thành phần | Vai trò |
-|------------|---------|
-| **ah-gateway** | HTTPS (TLS 1.3) UI + proxy API |
-| **ah-api** | REST, session, dashboard, lệnh shadow/RPC, compaction lưu trữ |
-| **ah-ingest** | MQTT auth/ACL + nhận telemetry |
-| **RMQTT** | Broker `1883` / `8883` |
-| **console** | React console (shell + dashboard dự án) |
-| **SQLite** | Registry + telemetry (có rollup dài hạn) |
-
-Kèm **hai simulator tách server** (không build chung với Rust):
-
-- `examples/AH_VirtualFleet` — 10 thiết bị cảm biến campus realtime  
-- `examples/AH_MotelFleet` — 10 phòng nhà trọ: điện AC + khối nước + bật/tắt relay qua shadow desired  
+**Author:** [AnnhHieu](https://github.com/annhhieu) · Embedded Programming Engineer · HBQ Technology  
+**Release:** [`v0.2.1`](CHANGELOG.md) · tag `v0.2.1`
 
 ---
 
-## Tính năng chính
+## Why Server_AH?
 
-- Đăng ký thiết bị, token MQTT **một lần**, ACL theo `device_id`
-- Telemetry topic: `ah/v1/{id}/telemetry` · shadow reported/desired · commands · OTA
-- Force logout khi server restart (`boot_id` + revoke API keys)
-- Dashboard dạng grid widget (KPI, bảng, timeseries, **bản đồ khuôn viên**, **điều khiển nhà trọ**)
-- Lưu trữ dài hạn kiểu production: **raw → TB 1 phút → 1 giờ / 1 ngày**, tối đa **2 năm**, ngân sách đĩa mặc định **300GB** (không chiếm hết ổ)
-- Tài liệu vận hành: `docs/` (architecture, security, remote devices, storage, dashboards)
+ThingsBoard-class capabilities, built lean for a **personal / lab / building** operator:
+
+| Capability | Status |
+|------------|--------|
+| Device registry + one-shot tokens | ✅ |
+| MQTT auth/ACL per `device_id` | ✅ |
+| HTTP device transport (TB-style) | ✅ |
+| Telemetry · shadow · RPC · OTA | ✅ |
+| Device **profiles** + **attributes** (client/shared/server) | ✅ |
+| Rules scoped to device · alarm severity · auto-clear | ✅ |
+| HTTPS console (TLS 1.3) + audit log | ✅ |
+| Argon2id passwords · session revoke on restart | ✅ |
+| Retention ladder raw → 1m → 1h/1d · budget **300GB** | ✅ |
+| Live project dashboards (campus map · motel rooms) | ✅ |
+
+```text
+  Devices ──MQTT/HTTP──► ah-ingest ──► SQLite (hot→warm→cold)
+                 │                         ▲
+                 │                         │
+              RMQTT                     ah-api ◄── console (React)
+                 │                         │
+                 └──────── commands ───────┘
+                              ▲
+                         ah-gateway :4433 TLS1.3
+```
 
 ---
 
-## Yêu cầu
+## Architecture
 
-- Linux (đã chạy trên Ubuntu + NVMe hệ thống + HDD data)
-- Rust stable + Node.js 20+
-- RMQTT (script `scripts/start-broker.sh` / `.tools` local — **không** commit binary vào git)
-- `mkcert` (tùy chọn) cho HTTPS lab
+| Binary | Role | Default bind |
+|--------|------|--------------|
+| **ah-gateway** | Public edge — HTTPS UI + API proxy, CSP / HSTS | `0.0.0.0:4433` |
+| **ah-api** | REST control plane, sessions, dashboards, compaction | `127.0.0.1:8090` |
+| **ah-ingest** | MQTT auth-http + ACL + telemetry bus | `127.0.0.1:8081` |
+| **RMQTT** | Broker TCP `1883` · TLS `8883` | loopback / LAN |
+| **console** | Operator UI — devices, profiles, rules, alarms, boards | served by gateway |
+
+**External fleets** (not compiled into the server — talk over API + MQTT only):
+
+| Fleet | What it proves |
+|-------|----------------|
+| [`examples/AH_VirtualFleet`](examples/AH_VirtualFleet) | 10 campus sensors — live map + KPI boards |
+| [`examples/AH_MotelFleet`](examples/AH_MotelFleet) | 10 rooms — AC power + water + shadow desired control |
 
 ---
 
-## Cài nhanh
+## Topics & transports
+
+```text
+ah/v1/{device_id}/telemetry
+ah/v1/{device_id}/shadow/reported
+ah/v1/{device_id}/shadow/desired
+ah/v1/{device_id}/commands
+ah/v1/{device_id}/ota
+```
+
+HTTP (device token):
+
+```http
+POST /api/v1/http/{device_id}/telemetry
+POST /api/v1/http/{device_id}/attributes
+X-Device-Token: <token shown once at create>
+```
+
+---
+
+## Quick start
 
 ```bash
 git clone https://github.com/annhhieu/Server_AH.git
 cd Server_AH
 
-# TLS lab (mkcert)
 ./scripts/gen-certs.sh
-./scripts/trust-ca.sh   # máy local
-
-# Build + chạy stack
-./scripts/dev-up.sh
+./scripts/trust-ca.sh          # trust lab CA on this machine
+./scripts/dev-up.sh            # build release + start stack
 ```
 
-Mở: `https://127.0.0.1:4433`  
-Đăng nhập mặc định lab: `admin` / `stm21f103C8T6`  
-(**Đổi password trước khi expose mạng.**)
+Open **`https://127.0.0.1:4433`** (or your LAN IP on `:4433`).
 
-Chi tiết MQTT từ mạng khác: [`docs/remote-devices.md`](docs/remote-devices.md)  
-Lưu HDD / retention: [`docs/storage.md`](docs/storage.md)
-
----
-
-## Simulator (tách biệt)
+| | Lab default — **change before exposing** |
+|--|--|
+| User | `admin` |
+| Password | `stm21f103C8T6` |
 
 ```bash
-# Campus sensors
-cd examples/AH_VirtualFleet
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp config.example.env config.env
-./run.sh
+# Health
+curl -sk https://127.0.0.1:4433/health
 
-# Nhà trọ AC + nước
-cd examples/AH_MotelFleet
-# tương tự…
-./run.sh
+# MQTT endpoints helper
+./scripts/mqtt-endpoints.sh
 ```
 
-Simulator chỉ nói chuyện với server qua **HTTPS API + MQTT** — không nằm trong `cargo build` của server.
+Remote devices → [`docs/remote-devices.md`](docs/remote-devices.md)  
+Storage / HDD budget → [`docs/storage.md`](docs/storage.md)  
+Security model → [`docs/security.md`](docs/security.md)
 
 ---
 
-## Lưu trữ (tóm tắt)
+## Storage ladder (production-minded)
 
-| Tầng | Giữ | Mục đích |
-|------|-----|----------|
-| Raw | 48h | realtime |
-| Avg 1 phút | 90 ngày | chart gần |
-| Avg 1h / 1d | ≤ 730 ngày | lịch sử 2 năm |
+| Tier | Keep | Purpose |
+|------|------|---------|
+| **Hot** raw samples | 48h | realtime charts |
+| **Warm** 1-minute averages | 90 days | recent history |
+| **Cold** 1h / 1d averages | ≤ 730 days (~2y) | long archive |
 
-`DATA_ROOT` nên trỏ sang ổ data (xem `conf/storage.env.example`). Soft-cap: **`STORAGE_BUDGET_GB=300`**.
+Soft disk budget: **`STORAGE_BUDGET_GB=300`** — see `conf/storage.env.example`.  
+Designed to sit on a dedicated data volume (NVMe OS + HDD data is fine).
 
 ---
 
-## Cấu trúc repo
+## Operator console (v0.2)
+
+- **Home** — fleet KPIs + first-run onboarding  
+- **Devices** — presence (online/offline), profiles, one-shot tokens  
+- **Profiles** — transport defaults for device classes  
+- **Device detail** — attributes · telemetry · shadow · RPC · OTA · enable/disable · rotate token  
+- **Rules / Alarms** — thresholds, severity, scoped rules, auto-clear  
+- **Dashboards** — 24-col widget grid (value cards, attributes, timeseries, campus/motel boards)  
+- **Users** — provisioning gate + audit trail  
+
+---
+
+## Security posture
+
+- API & ingest bind **loopback** — only gateway faces the network  
+- MQTT: `allow_anonymous=false` + HTTP auth/ACL  
+- Passwords: **Argon2id** (legacy hashes upgrade on login)  
+- Restart → `boot_id` rotates → all API sessions die  
+- New users require `X-Server-Security-Key` (local file, never committed)  
+- Gateway: TLS 1.3, HSTS, CSP, frame denial  
+
+---
+
+## Repo map
 
 ```text
 Server_AH/
-├── backend/          # Rust: ah-api, ah-ingest, ah-gateway, ah-sim
-├── console/          # React Vite console
-├── migrations/       # SQLite schema + rollups
-├── scripts/          # dev-up, certs, broker, HDD helpers
-├── docs/             # tài liệu vận hành
-├── conf/             # rmqtt + storage.env.example
-└── examples/         # VirtualFleet + MotelFleet (external sims)
+├── backend/       Rust workspace — ah-api · ah-ingest · ah-gateway · ah-sim
+├── console/       React + Vite operator UI
+├── migrations/    SQLite schema + retention rollups
+├── scripts/       dev-up · certs · broker · eval-loop · HDD helpers
+├── docs/          architecture · security · storage · remote · dashboards
+├── conf/          rmqtt + storage.env.example
+└── examples/      VirtualFleet · MotelFleet (external simulators)
 ```
 
 ---
 
-## Bảo mật (lab → thật)
+## Versioning
 
-- API/ingest bind `127.0.0.1`; public qua gateway TLS
-- MQTT: `allow_anonymous=false` + auth-http
-- Tạo user mới cần `X-Server-Security-Key` (file local, **không** commit)
-- Xem [`docs/security.md`](docs/security.md)
+| File / signal | Meaning |
+|---------------|---------|
+| [`VERSION`](VERSION) | Canonical release number |
+| [`CHANGELOG.md`](CHANGELOG.md) | Human history |
+| `backend` workspace version | Returned by `/health` |
+| `console/package.json` | Shown on login + sidebar |
+| Git tag `vX.Y.Z` | Immutable checkout / GitHub Release |
+
+```bash
+curl -sk https://127.0.0.1:4433/health   # → "version": "0.2.1"
+```
 
 ---
 
-## Tác giả
+## Author
 
-Dự án **cá nhân** của **AnnhHieu** — vừa học/thiết kế hệ IoT self-hosted, vừa chạy thật trên máy của mình (fleet ảo campus + nhà trọ, dashboard live, lưu HDD có giới hạn).
+Built and run by **AnnhHieu** on real iron — campus fleet + motel rooms + HDD-backed telemetry, not a toy README demo.
 
 - GitHub: [github.com/annhhieu](https://github.com/annhhieu)  
-- Bio: *Embedded Programming Engineer · HBQ Technology*
-
-Issue / PR / fork đều welcome nếu bạn dùng lại stack này.
-
----
-
-## Phiên bản (để phân biệt lần update)
-
-Dùng **Semantic Versioning** (`MAJOR.MINOR.PATCH`):
-
-| Nơi | Vai trò |
-|-----|---------|
-| [`VERSION`](VERSION) | Số phiên bản “chính” của release |
-| [`CHANGELOG.md`](CHANGELOG.md) | Ghi chú từng bản |
-| `backend/Cargo.toml` → `workspace.package.version` | Binary Rust (`/health` trả `"version"`) |
-| `console/package.json` → `version` | Console (hiện trên login + sidebar) |
-| Git tag `vX.Y.Z` | Bản cố định để `git checkout` / GitHub Release |
-
-Khi update lần sau:
-
-1. Sửa code  
-2. Ghi mục mới trong `CHANGELOG.md` (dưới `[Unreleased]` rồi đổi thành `[X.Y.Z]`)  
-3. Đồng bộ số trong `VERSION`, Cargo workspace, `console/package.json`  
-4. Commit → `git tag -a vX.Y.Z -m "Server_AH vX.Y.Z"` → `git push && git push --tags`  
-5. (Tuỳ chọn) tạo GitHub Release từ tag  
-
-Health check: `curl -k https://127.0.0.1:4433/health` → field `"version"`.
+- Issues / PRs / forks welcome if you self-host this stack.
 
 ---
 
 ## License
 
-MIT — © AnnhHieu (`annhhieu`). Xem file `LICENSE`.
+**MIT** © AnnhHieu (`annhhieu`) — see [`LICENSE`](LICENSE).
