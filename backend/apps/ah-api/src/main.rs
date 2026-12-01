@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use ah_domain::{
     commands_topic, ota_topic, shadow_desired_topic, AuthContext, CommandRequest,
-    CreateDashboardRequest, CreateDeviceRequest, CreateFirmwareRequest, CreateRuleRequest, Role,
+    CreateDashboardRequest, CreateDeviceProfileRequest, CreateDeviceRequest, CreateFirmwareRequest,
+    CreateRuleRequest, DeviceStatus, EventKind, NormalizedEvent, Role, TelemetryBatch,
     UpdateDashboardRequest,
 };
 use ah_storage::{load_migrations, StoragePolicy, Store};
@@ -119,15 +120,27 @@ async fn main() -> Result<()> {
         data_root: data_root.clone(),
     };
 
-    // Hot→warm→cold compaction (does not block request path).
+    // Hot→warm→cold compaction (deferred so boot login isn't blocked by NTFS locks).
     {
         let store = store.clone();
         let policy = storage_policy.clone();
         let data_root = data_root.clone();
         tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(Duration::from_secs(300));
+            let delay_secs: u64 = std::env::var("COMPACTION_DELAY_SECS")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(180);
+            let every_secs: u64 = std::env::var("COMPACTION_INTERVAL_SECS")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(900);
+            tokio::time::sleep(Duration::from_secs(delay_secs)).await;
+            let mut ticker = tokio::time::interval(Duration::from_secs(every_secs));
             loop {
                 ticker.tick().await;
+                if std::env::var("COMPACTION_DISABLED").ok().as_deref() == Some("1") {
+                    continue;
+                }
                 match store.run_compaction(&policy).await {
                     Ok(rep) => {
                         info!(
@@ -164,12 +177,33 @@ async fn main() -> Result<()> {
         .route("/api/v1/users", post(create_user))
         .route("/api/v1/api-keys", post(create_api_key))
         .route("/api/v1/devices", get(list_devices).post(create_device))
-        .route("/api/v1/devices/{id}", get(get_device))
+        .route(
+            "/api/v1/devices/{id}",
+            get(get_device).delete(delete_device),
+        )
+        .route("/api/v1/devices/{id}/status", post(set_device_status))
+        .route("/api/v1/devices/{id}/token", post(rotate_device_token))
         .route("/api/v1/devices/{id}/shadow", get(get_shadow).put(set_desired))
         .route("/api/v1/devices/{id}/telemetry", get(list_telemetry))
         .route("/api/v1/devices/{id}/telemetry/latest", get(latest_telemetry))
         .route("/api/v1/devices/{id}/commands", post(send_command))
         .route("/api/v1/devices/{id}/ota", get(get_ota).post(set_ota))
+        .route(
+            "/api/v1/devices/{id}/attributes",
+            get(list_device_attributes).post(upsert_device_attributes),
+        )
+        .route(
+            "/api/v1/devices/{id}/attributes/{scope}/{key}",
+            axum::routing::delete(delete_device_attribute),
+        )
+        .route(
+            "/api/v1/device-profiles",
+            get(list_device_profiles).post(create_device_profile),
+        )
+        .route(
+            "/api/v1/device-profiles/{id}",
+            get(get_device_profile).delete(delete_device_profile),
+        )
         .route("/api/v1/rules", get(list_rules).post(create_rule))
         .route("/api/v1/rules/{id}/enable", post(enable_rule))
         .route("/api/v1/rules/{id}/disable", post(disable_rule))
@@ -189,6 +223,16 @@ async fn main() -> Result<()> {
                 .delete(delete_dashboard),
         )
         .route("/api/v1/dashboard-templates", get(list_dashboard_templates))
+        .route("/api/v1/audit", get(list_audit))
+        // ThingsBoard-style HTTP transport (device token auth, no user session)
+        .route(
+            "/api/v1/http/{device_id}/telemetry",
+            post(http_device_telemetry),
+        )
+        .route(
+            "/api/v1/http/{device_id}/attributes",
+            post(http_device_attributes).get(http_device_get_attributes),
+        )
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state);
@@ -574,6 +618,411 @@ async fn get_device(
     }
 }
 
+#[derive(Deserialize)]
+struct StatusBody {
+    status: String,
+}
+
+async fn delete_device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let ctx = auth(&headers, &state, Role::Admin).await?;
+    state
+        .store
+        .delete_device(&ctx.tenant_id, &id)
+        .await
+        .map_err(map_not_found)?;
+    let _ = state
+        .store
+        .audit(
+            Some(&ctx.tenant_id),
+            &ctx.email,
+            "device.delete",
+            Some(&id),
+            json!({}),
+        )
+        .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn set_device_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<StatusBody>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let ctx = auth(&headers, &state, Role::Operator).await?;
+    let status = DeviceStatus::parse(&body.status)
+        .ok_or((StatusCode::UNPROCESSABLE_ENTITY, "status must be active|disabled".into()))?;
+    let device = state
+        .store
+        .set_device_status(&ctx.tenant_id, &id, status)
+        .await
+        .map_err(map_not_found)?;
+    let _ = state
+        .store
+        .audit(
+            Some(&ctx.tenant_id),
+            &ctx.email,
+            "device.status",
+            Some(&id),
+            json!({ "status": status.as_str() }),
+        )
+        .await;
+    Ok(Json(device))
+}
+
+async fn rotate_device_token(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let ctx = auth(&headers, &state, Role::Admin).await?;
+    let token = state
+        .store
+        .rotate_device_token(&ctx.tenant_id, &id)
+        .await
+        .map_err(map_not_found)?;
+    let _ = state
+        .store
+        .audit(
+            Some(&ctx.tenant_id),
+            &ctx.email,
+            "device.token_rotate",
+            Some(&id),
+            json!({}),
+        )
+        .await;
+    Ok(Json(json!({ "device_id": id, "device_token": token })))
+}
+
+async fn list_device_profiles(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let ctx = auth(&headers, &state, Role::Viewer).await?;
+    Ok(Json(
+        state
+            .store
+            .list_device_profiles(&ctx.tenant_id)
+            .await
+            .map_err(internal)?,
+    ))
+}
+
+async fn create_device_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateDeviceProfileRequest>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let ctx = auth(&headers, &state, Role::Operator).await?;
+    if req.name.trim().is_empty() {
+        return Err((StatusCode::UNPROCESSABLE_ENTITY, "name required".into()));
+    }
+    let profile = state
+        .store
+        .create_device_profile(&ctx.tenant_id, req)
+        .await
+        .map_err(internal)?;
+    let _ = state
+        .store
+        .audit(
+            Some(&ctx.tenant_id),
+            &ctx.email,
+            "profile.create",
+            Some(&profile.id),
+            json!({ "name": profile.name }),
+        )
+        .await;
+    Ok((StatusCode::CREATED, Json(profile)))
+}
+
+async fn get_device_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let ctx = auth(&headers, &state, Role::Viewer).await?;
+    match state
+        .store
+        .get_device_profile(&ctx.tenant_id, &id)
+        .await
+        .map_err(internal)?
+    {
+        Some(p) => Ok(Json(p)),
+        None => Err((StatusCode::NOT_FOUND, "profile not found".into())),
+    }
+}
+
+async fn delete_device_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let ctx = auth(&headers, &state, Role::Admin).await?;
+    state
+        .store
+        .delete_device_profile(&ctx.tenant_id, &id)
+        .await
+        .map_err(map_not_found)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct AttrQuery {
+    scope: Option<String>,
+}
+
+async fn list_device_attributes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<AttrQuery>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let ctx = auth(&headers, &state, Role::Viewer).await?;
+    state
+        .store
+        .get_device(&ctx.tenant_id, &id)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::NOT_FOUND, "device not found".into()))?;
+    Ok(Json(
+        state
+            .store
+            .list_device_attributes(&id, q.scope.as_deref())
+            .await
+            .map_err(internal)?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct UpsertAttrsBody {
+    scope: String,
+    attributes: Value,
+}
+
+async fn upsert_device_attributes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<UpsertAttrsBody>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let ctx = auth(&headers, &state, Role::Operator).await?;
+    state
+        .store
+        .get_device(&ctx.tenant_id, &id)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::NOT_FOUND, "device not found".into()))?;
+    let attrs = state
+        .store
+        .upsert_device_attributes(&id, &body.scope, &body.attributes)
+        .await
+        .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+    Ok(Json(attrs))
+}
+
+async fn delete_device_attribute(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, scope, key)): Path<(String, String, String)>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let ctx = auth(&headers, &state, Role::Operator).await?;
+    state
+        .store
+        .get_device(&ctx.tenant_id, &id)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::NOT_FOUND, "device not found".into()))?;
+    state
+        .store
+        .delete_device_attribute(&id, &scope, &key)
+        .await
+        .map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_audit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<LimitQuery>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let ctx = auth(&headers, &state, Role::Admin).await?;
+    let limit = q.limit.unwrap_or(100);
+    Ok(Json(
+        state
+            .store
+            .list_audit(&ctx.tenant_id, limit)
+            .await
+            .map_err(internal)?,
+    ))
+}
+
+/// Extract device credentials: Bearer token, or Basic device_id:token, or X-Device-Token.
+async fn device_token_from_headers(
+    headers: &HeaderMap,
+    device_id: &str,
+) -> Result<String, (StatusCode, String)> {
+    if let Some(v) = headers
+        .get("x-device-token")
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(v.to_string());
+    }
+    if let Some(authz) = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok())
+    {
+        if let Some(token) = authz.strip_prefix("Bearer ") {
+            return Ok(token.trim().to_string());
+        }
+    }
+    let _ = device_id;
+    Err((
+        StatusCode::UNAUTHORIZED,
+        "provide X-Device-Token or Authorization: Bearer <device_token>".into(),
+    ))
+}
+
+async fn auth_device(
+    state: &AppState,
+    headers: &HeaderMap,
+    device_id: &str,
+) -> Result<(), (StatusCode, String)> {
+    let token = device_token_from_headers(headers, device_id).await?;
+    let ok = state
+        .store
+        .authenticate_device(device_id, &token)
+        .await
+        .map_err(internal)?;
+    if !ok {
+        return Err((StatusCode::UNAUTHORIZED, "invalid device credentials".into()));
+    }
+    Ok(())
+}
+
+async fn http_device_telemetry(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(device_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    auth_device(&state, &headers, &device_id).await?;
+    let batch = normalize_http_telemetry(body)?;
+    let event = NormalizedEvent {
+        event_id: batch.event_id,
+        device_id: device_id.clone(),
+        kind: EventKind::Telemetry,
+        ts: batch.ts.unwrap_or_else(Utc::now),
+        payload: serde_json::to_value(&batch).map_err(internal)?,
+    };
+    state.store.apply_event(&event).await.map_err(internal)?;
+    Ok((StatusCode::OK, Json(json!({ "ok": true, "device_id": device_id }))))
+}
+
+async fn http_device_attributes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(device_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    auth_device(&state, &headers, &device_id).await?;
+    // Body can be { "shared": {...} } / { "client": {...} } or flat object → client scope
+    let pairs: Vec<(String, Value)> = if let Some(obj) = body.as_object() {
+        let mut out = Vec::new();
+        for scope in ["client", "shared", "server"] {
+            if let Some(v) = obj.get(scope) {
+                out.push((scope.to_string(), v.clone()));
+            }
+        }
+        if out.is_empty() {
+            out.push(("client".into(), body));
+        }
+        out
+    } else {
+        return Err((StatusCode::UNPROCESSABLE_ENTITY, "body must be object".into()));
+    };
+    let mut all = Vec::new();
+    for (scope, attrs) in pairs {
+        let rows = state
+            .store
+            .upsert_device_attributes(&device_id, &scope, &attrs)
+            .await
+            .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+        all.extend(rows);
+    }
+    Ok(Json(json!({ "ok": true, "attributes": all })))
+}
+
+async fn http_device_get_attributes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(device_id): Path<String>,
+    Query(q): Query<AttrQuery>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    auth_device(&state, &headers, &device_id).await?;
+    let rows = state
+        .store
+        .list_device_attributes(&device_id, q.scope.as_deref())
+        .await
+        .map_err(internal)?;
+    let mut client = json!({});
+    let mut shared = json!({});
+    let mut server = json!({});
+    for a in rows {
+        let bucket = match a.scope.as_str() {
+            "shared" => &mut shared,
+            "server" => &mut server,
+            _ => &mut client,
+        };
+        if let Some(obj) = bucket.as_object_mut() {
+            obj.insert(a.key, a.value);
+        }
+    }
+    Ok(Json(json!({ "client": client, "shared": shared, "server": server })))
+}
+
+fn normalize_http_telemetry(body: Value) -> Result<TelemetryBatch, (StatusCode, String)> {
+    // Accept ThingsBoard-like { "temp": 21.5 } or full TelemetryBatch
+    if body.get("readings").is_some() {
+        return serde_json::from_value(body)
+            .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()));
+    }
+    let obj = body
+        .as_object()
+        .ok_or((StatusCode::UNPROCESSABLE_ENTITY, "telemetry must be object".into()))?;
+    let mut readings = Vec::new();
+    for (key, v) in obj {
+        if key == "ts" || key == "event_id" {
+            continue;
+        }
+        let value = if let Some(n) = v.as_f64() {
+            n
+        } else if let Some(n) = v.as_i64() {
+            n as f64
+        } else if let Some(s) = v.as_str() {
+            s.parse::<f64>()
+                .map_err(|_| (StatusCode::UNPROCESSABLE_ENTITY, format!("bad value for {key}")))?
+        } else {
+            continue;
+        };
+        readings.push(ah_domain::TelemetryPoint {
+            key: key.clone(),
+            value,
+            metadata: json!({}),
+        });
+    }
+    if readings.is_empty() {
+        return Err((StatusCode::UNPROCESSABLE_ENTITY, "no numeric readings".into()));
+    }
+    Ok(TelemetryBatch {
+        event_id: uuid::Uuid::new_v4(),
+        ts: None,
+        readings,
+    })
+}
+
 async fn get_shadow(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -623,6 +1072,11 @@ async fn set_desired(
         .map_err(internal)?;
     publish_json(&state, &shadow_desired_topic(&id), &shadow.desired).await?;
     Ok(Json(shadow))
+}
+
+#[derive(Deserialize)]
+struct LimitQuery {
+    limit: Option<i64>,
 }
 
 #[derive(Deserialize)]

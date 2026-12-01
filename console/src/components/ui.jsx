@@ -59,6 +59,9 @@ export function SeverityBadge({ severity = "warning" }) {
 
 export function StatusBadge({ status }) {
   const s = String(status || "").toLowerCase();
+  if (s === "disabled" || s === "inactive") {
+    return <Badge tone="idle">{status}</Badge>;
+  }
   if (s === "active" || s === "ok" || s === "resolved" || s === "enabled" || s === "on") {
     return <Badge tone="ok">{status}</Badge>;
   }

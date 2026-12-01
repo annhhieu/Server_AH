@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import Icon from "../components/Icon";
 import {
   Badge,
   Button,
@@ -17,6 +18,33 @@ function severityFromAlert(a, rulesById) {
   const rule = rulesById[a.rule_id];
   return rule?.severity || "warning";
 }
+
+const QUICK_START = [
+  {
+    to: "/profiles",
+    icon: "category",
+    title: "Define profiles",
+    hint: "Transport defaults for new hardware",
+  },
+  {
+    to: "/devices",
+    icon: "devices_other",
+    title: "Register devices",
+    hint: "Issue credentials and connect MQTT",
+  },
+  {
+    to: "/rules",
+    icon: "account_tree",
+    title: "Create rules",
+    hint: "Threshold alarms from telemetry",
+  },
+  {
+    to: "/dashboards",
+    icon: "dashboard",
+    title: "Open dashboards",
+    hint: "Live KPI boards for your fleet",
+  },
+];
 
 export default function Home() {
   const navigate = useNavigate();
@@ -42,21 +70,54 @@ export default function Home() {
       .catch((e) => setError(e.message));
   }, []);
 
-  const online = devices.filter((d) => d.last_seen).length;
+  const online = devices.filter((d) => {
+    if (!d.last_seen) return false;
+    return Date.now() - new Date(d.last_seen).getTime() < 5 * 60 * 1000;
+  }).length;
   const openAlerts = alerts.filter((a) => a.status === "open").length;
   const rulesById = Object.fromEntries(rules.map((r) => [r.id, r]));
+  const isNewTenant = devices.length === 0;
 
   return (
     <>
       <PageHeader
         title="Overview"
-        subtitle="Fleet health across devices, alarms, and the rule engine"
+        subtitle={
+          isNewTenant
+            ? "Welcome — connect your first device to see live fleet data"
+            : "Fleet health across devices, alarms, and the rule engine"
+        }
         actions={
           <Button variant="primary" icon="add" onClick={() => navigate("/devices")}>
             Add device
           </Button>
         }
       />
+
+      {isNewTenant && (
+        <section className="onboard-card">
+          <div className="onboard-card-head">
+            <Icon name="rocket_launch" size={28} />
+            <div>
+              <h2>Get started in four steps</h2>
+              <p className="muted">
+                Server_AH works like a lightweight ThingsBoard: profiles, devices, rules, then
+                dashboards.
+              </p>
+            </div>
+          </div>
+          <div className="onboard-steps">
+            {QUICK_START.map((s, i) => (
+              <Link key={s.to} to={s.to} className="onboard-step">
+                <span className="onboard-step-num">{i + 1}</span>
+                <Icon name={s.icon} size={22} />
+                <strong>{s.title}</strong>
+                <em>{s.hint}</em>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="stat-grid">
         <StatCard
@@ -127,7 +188,13 @@ export default function Home() {
             rows={devices.slice(0, 8)}
             rowKey={(d) => d.id}
             onRowClick={(d) => navigate(`/devices/${d.id}`)}
-            empty={<Empty icon="devices_other" title="No devices yet" hint="Create your first device" />}
+            empty={
+              <Empty
+                icon="devices_other"
+                title="No devices yet"
+                hint="Create a profile, then register your first gateway or sensor"
+              />
+            }
           />
         </Panel>
 
@@ -158,7 +225,13 @@ export default function Home() {
             rows={alerts.slice(0, 8)}
             rowKey={(a) => a.id}
             onRowClick={() => navigate("/alarms")}
-            empty={<Empty icon="notifications_off" title="No alarms" hint="Rule engine is quiet" />}
+            empty={
+              <Empty
+                icon="notifications_off"
+                title="No alarms"
+                hint="Rules will raise alarms when telemetry crosses thresholds"
+              />
+            }
           />
         </Panel>
       </div>

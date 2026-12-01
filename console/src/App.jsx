@@ -11,6 +11,7 @@ import Ota from "./pages/Ota";
 import Users from "./pages/Users";
 import Dashboards from "./pages/Dashboards";
 import DashboardView from "./pages/DashboardView";
+import Profiles from "./pages/Profiles";
 import {
   api,
   clearSession,
@@ -92,6 +93,7 @@ const titles = {
   "/": "Home",
   "/dashboards": "Dashboards",
   "/devices": "Devices",
+  "/profiles": "Device profiles",
   "/alarms": "Alarms",
   "/rules": "Rule chains",
   "/ota": "OTA / Firmware",
@@ -122,6 +124,7 @@ export default function App() {
         <Route path="/dashboards" element={<Dashboards />} />
         <Route path="/dashboards/:id" element={<DashboardView />} />
         <Route path="/devices" element={<Devices />} />
+        <Route path="/profiles" element={<Profiles />} />
         <Route path="/devices/:id" element={<DeviceDetail />} />
         <Route path="/alarms" element={<Alarms />} />
         <Route path="/rules" element={<Rules />} />

@@ -39,7 +39,7 @@ export default function Login() {
           <div className="login-brand">
             <span className="mark">AH</span>
             <strong>Server_AH</strong>
-            <p className="hint">Sign in to the control plane</p>
+            <p className="hint">IoT control plane · devices · rules · dashboards</p>
           </div>
 
           <div className="stack">

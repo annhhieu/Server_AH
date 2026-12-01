@@ -13,7 +13,10 @@ const groups = [
   },
   {
     label: "Entities",
-    items: [{ to: "/devices", label: "Devices", icon: "devices_other" }],
+    items: [
+      { to: "/devices", label: "Devices", icon: "devices_other" },
+      { to: "/profiles", label: "Profiles", icon: "category" },
+    ],
   },
   {
     label: "Monitoring",

@@ -18,11 +18,15 @@ import {
   Field,
   Panel,
   StatusBadge,
+  Table,
   Tabs,
 } from "../components/ui";
 
+const ATTR_SCOPES = ["server", "client", "shared"];
+
 const TABS = [
   { id: "details", label: "Details", icon: "info" },
+  { id: "attributes", label: "Attributes", icon: "tune" },
   { id: "connectivity", label: "Connectivity", icon: "lan" },
   { id: "telemetry", label: "Latest telemetry", icon: "speed" },
   { id: "history", label: "Telemetry history", icon: "show_chart" },
@@ -44,17 +48,32 @@ export default function DeviceDetail() {
   const [cmd, setCmd] = useState("ping");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [tokenOnce] = useState(location.state?.deviceToken || "");
+  const [tokenOnce, setTokenOnce] = useState(location.state?.deviceToken || "");
   const [conn, setConn] = useState(null);
+  const [profilesById, setProfilesById] = useState({});
+  const [attrScope, setAttrScope] = useState("server");
+  const [attributes, setAttributes] = useState([]);
+  const [attrKey, setAttrKey] = useState("");
+  const [attrValue, setAttrValue] = useState("");
+  const [attrBusy, setAttrBusy] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
+
+  async function loadAttributes(scope = attrScope) {
+    const rows = await api(
+      `/api/v1/devices/${id}/attributes${scope ? `?scope=${encodeURIComponent(scope)}` : ""}`
+    );
+    setAttributes(rows || []);
+  }
 
   async function load() {
-    const [d, s, l, h, o, c] = await Promise.all([
+    const [d, s, l, h, o, c, profiles] = await Promise.all([
       api(`/api/v1/devices/${id}`),
       api(`/api/v1/devices/${id}/shadow`),
       api(`/api/v1/devices/${id}/telemetry/latest`),
       api(`/api/v1/devices/${id}/telemetry?limit=100`),
       api(`/api/v1/devices/${id}/ota`),
       api("/api/v1/system/connectivity"),
+      api("/api/v1/device-profiles").catch(() => []),
     ]);
     setDevice(d);
     setShadow(s);
@@ -62,6 +81,7 @@ export default function DeviceDetail() {
     setHistory(normalizeTelemetryList(h));
     setOta(o);
     setConn(c);
+    setProfilesById(Object.fromEntries((profiles || []).map((p) => [p.id, p])));
     setDesiredText(JSON.stringify(s.desired || {}, null, 2));
   }
 
@@ -70,6 +90,11 @@ export default function DeviceDetail() {
     const t = setInterval(() => load().catch(() => {}), 2500);
     return () => clearInterval(t);
   }, [id]);
+
+  useEffect(() => {
+    if (tab !== "attributes") return;
+    loadAttributes(attrScope).catch((e) => setError(e.message));
+  }, [tab, attrScope, id]);
 
   const chartData = useMemo(() => {
     const byTs = {};
@@ -93,6 +118,68 @@ export default function DeviceDetail() {
       await load();
     } catch (e) {
       setError(e.message);
+    }
+  }
+
+  async function setStatus(next) {
+    setStatusBusy(true);
+    setError("");
+    setMsg("");
+    try {
+      const updated = await api(`/api/v1/devices/${id}/status`, {
+        method: "POST",
+        body: { status: next },
+      });
+      setDevice(updated);
+      setMsg(next === "disabled" ? "Device disabled" : "Device enabled");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setStatusBusy(false);
+    }
+  }
+
+  async function rotateToken() {
+    if (!window.confirm("Rotate device token? Old MQTT credentials stop working immediately.")) return;
+    setError("");
+    setMsg("");
+    try {
+      const resp = await api(`/api/v1/devices/${id}/token`, { method: "POST" });
+      setTokenOnce(resp.device_token);
+      setMsg("New token issued — copy it now");
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  async function saveAttribute(e) {
+    e?.preventDefault?.();
+    if (!attrKey.trim()) return;
+    setAttrBusy(true);
+    setError("");
+    setMsg("");
+    try {
+      let parsed = attrValue;
+      const trimmed = attrValue.trim();
+      if (trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed === "true" || trimmed === "false" || !Number.isNaN(Number(trimmed))) {
+        try {
+          parsed = JSON.parse(trimmed);
+        } catch {
+          parsed = attrValue;
+        }
+      }
+      await api(`/api/v1/devices/${id}/attributes`, {
+        method: "POST",
+        body: { scope: attrScope, attributes: { [attrKey.trim()]: parsed } },
+      });
+      setAttrKey("");
+      setAttrValue("");
+      setMsg("Attribute saved");
+      await loadAttributes(attrScope);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setAttrBusy(false);
     }
   }
 
@@ -124,8 +211,20 @@ export default function DeviceDetail() {
           <h1>{device.name}</h1>
           <div className="entity-id">{device.id}</div>
         </div>
-        <div style={{ marginLeft: "auto" }}>
+        <div className="entity-actions">
           <StatusBadge status={device.status} />
+          {device.status === "disabled" ? (
+            <Button variant="outline" disabled={statusBusy} icon="play_arrow" onClick={() => setStatus("active")}>
+              Enable
+            </Button>
+          ) : (
+            <Button variant="outline" disabled={statusBusy} icon="pause" onClick={() => setStatus("disabled")}>
+              Disable
+            </Button>
+          )}
+          <Button variant="ghost" icon="key" onClick={rotateToken}>
+            Rotate token
+          </Button>
         </div>
       </div>
 
@@ -135,9 +234,14 @@ export default function DeviceDetail() {
 
       {tokenOnce && (
         <div className="token-box">
-          Device credentials (shown once): <strong>{tokenOnce}</strong>
+          <Icon name="key" size={20} />
+          <div>
+            Device credentials (shown once): <strong className="mono">{tokenOnce}</strong>
+          </div>
         </div>
       )}
+      {msg && <p className="ok-msg banner-msg">{msg}</p>}
+      {error && tab !== "shadow" && tab !== "commands" && <p className="err banner-msg">{error}</p>}
 
       <Tabs tabs={TABS} value={tab} onChange={setTab} />
 
@@ -151,6 +255,18 @@ export default function DeviceDetail() {
             <div className="kv-row">
               <div className="k">Device ID</div>
               <div className="mono">{device.id}</div>
+            </div>
+            <div className="kv-row">
+              <div className="k">Profile</div>
+              <div>
+                {device.profile_id ? (
+                  <Link to="/profiles">
+                    {profilesById[device.profile_id]?.name || device.profile_id}
+                  </Link>
+                ) : (
+                  <span className="muted">—</span>
+                )}
+              </div>
             </div>
             <div className="kv-row">
               <div className="k">Tenant</div>
@@ -175,6 +291,87 @@ export default function DeviceDetail() {
               </div>
             </div>
           </div>
+        </Panel>
+      )}
+
+      {tab === "attributes" && (
+        <Panel
+          title="Device attributes"
+          actions={
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+              Scopes: server · client · shared
+            </p>
+          }
+        >
+          <div className="toolbar" style={{ borderBottom: "none", paddingTop: 0 }}>
+            <div className="filter-chips">
+              {ATTR_SCOPES.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={`chip ${attrScope === s ? "active" : ""}`}
+                  onClick={() => setAttrScope(s)}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Table
+            columns={[
+              { key: "key", label: "Key", render: (a) => <span className="mono">{a.key}</span> },
+              {
+                key: "value",
+                label: "Value",
+                render: (a) => (
+                  <span className="mono">
+                    {typeof a.value === "object" ? JSON.stringify(a.value) : String(a.value)}
+                  </span>
+                ),
+              },
+              {
+                key: "updated_at",
+                label: "Updated",
+                render: (a) => (
+                  <span className="muted">
+                    {a.updated_at ? new Date(a.updated_at).toLocaleString() : "—"}
+                  </span>
+                ),
+              },
+            ]}
+            rows={attributes}
+            rowKey={(a) => `${a.scope}:${a.key}`}
+            empty={
+              <Empty
+                icon="tune"
+                title="No attributes in this scope"
+                hint="Add key/value pairs below — useful for metadata and rule context"
+              />
+            }
+          />
+          <form className="stack padded-form" onSubmit={saveAttribute}>
+            <div className="form-row">
+              <Field label="Key">
+                <input
+                  className="tb-input"
+                  value={attrKey}
+                  onChange={(e) => setAttrKey(e.target.value)}
+                  placeholder="location"
+                />
+              </Field>
+              <Field label="Value">
+                <input
+                  className="tb-input"
+                  value={attrValue}
+                  onChange={(e) => setAttrValue(e.target.value)}
+                  placeholder='building-a, 42, or {"zone":1}'
+                />
+              </Field>
+              <Button type="submit" variant="primary" icon="save" disabled={attrBusy || !attrKey.trim()}>
+                {attrBusy ? "Saving…" : "Save attribute"}
+              </Button>
+            </div>
+          </form>
         </Panel>
       )}
 

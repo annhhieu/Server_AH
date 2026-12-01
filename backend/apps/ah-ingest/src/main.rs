@@ -139,35 +139,44 @@ async fn evaluate_rules(
             if point.key != rule.metric {
                 continue;
             }
-            if !Store::rule_matches(&rule.operator, point.value, rule.threshold) {
-                continue;
-            }
-            let message = format!(
-                "{} {} {} (got {}) on {}",
-                rule.metric, rule.operator, rule.threshold, point.value, event.device_id
-            );
-            let alert = store
-                .raise_alert(
-                    &rule.tenant_id,
-                    &rule.id,
-                    &event.device_id,
-                    &message,
-                    point.value,
-                )
-                .await?;
-            info!(alert_id = %alert.id, rule = %rule.name, "alert raised");
-            if let Some(url) = &rule.webhook_url {
-                let body = json!({
-                    "alert": alert,
-                    "rule": rule,
-                    "device_id": event.device_id,
-                });
-                match http.post(url).json(&body).send().await {
-                    Ok(resp) if resp.status().is_success() => {
-                        info!(%url, "webhook delivered");
+            let matches = Store::rule_matches(&rule.operator, point.value, rule.threshold);
+            if matches {
+                let message = format!(
+                    "{} {} {} (got {}) on {}",
+                    rule.metric, rule.operator, rule.threshold, point.value, event.device_id
+                );
+                let alert = store
+                    .raise_alert(
+                        &rule.tenant_id,
+                        &rule.id,
+                        &event.device_id,
+                        &message,
+                        point.value,
+                    )
+                    .await?;
+                info!(alert_id = %alert.id, rule = %rule.name, "alert raised");
+                if let Some(url) = &rule.webhook_url {
+                    let body = json!({
+                        "alert": alert,
+                        "rule": &rule,
+                        "device_id": event.device_id,
+                    });
+                    match http.post(url).json(&body).send().await {
+                        Ok(resp) if resp.status().is_success() => {
+                            info!(%url, "webhook delivered");
+                        }
+                        Ok(resp) => warn!(%url, status = %resp.status(), "webhook non-success"),
+                        Err(err) => warn!(%url, ?err, "webhook failed"),
                     }
-                    Ok(resp) => warn!(%url, status = %resp.status(), "webhook non-success"),
-                    Err(err) => warn!(%url, ?err, "webhook failed"),
+                }
+            } else {
+                // ThingsBoard-style auto-clear when condition returns to normal
+                let cleared = store
+                    .clear_open_alerts(&rule.tenant_id, &rule.id, &event.device_id)
+                    .await
+                    .unwrap_or(0);
+                if cleared > 0 {
+                    info!(rule = %rule.name, cleared, "alerts auto-cleared");
                 }
             }
         }

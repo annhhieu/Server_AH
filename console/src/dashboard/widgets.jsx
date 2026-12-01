@@ -62,8 +62,11 @@ export function EntityCountWidget({ widget }) {
   const loader = useMemo(
     () => async () => {
       if (entity === "devices") return (await api("/api/v1/devices")).length;
-      if (entity === "devices_seen")
-        return (await api("/api/v1/devices")).filter((d) => d.last_seen).length;
+      if (entity === "devices_seen" || entity === "devices_online")
+        return (await api("/api/v1/devices")).filter((d) => {
+          if (!d.last_seen) return false;
+          return Date.now() - new Date(d.last_seen).getTime() < 5 * 60 * 1000;
+        }).length;
       if (entity === "rules_active")
         return (await api("/api/v1/rules")).filter((r) => r.enabled).length;
       if (entity.startsWith("alarms_")) {
@@ -213,6 +216,86 @@ async function resolveDeviceId(configured) {
   if (configured) return configured;
   const devices = await api("/api/v1/devices");
   return devices[0]?.id || null;
+}
+
+/** ThingsBoard Value Card / OpenRemote KPI — one key, large reading. */
+export function ValueCardWidget({ widget }) {
+  const deviceId = widget.config?.deviceId;
+  const key = widget.config?.key || "temperature";
+  const unit = widget.config?.unit || "";
+  const decimals = widget.config?.decimals ?? 1;
+  const loader = useMemo(
+    () => async () => {
+      let id = deviceId;
+      if (!id) {
+        const devices = await api("/api/v1/devices");
+        id = devices[0]?.id;
+      }
+      if (!id) return null;
+      const latest = await api(`/api/v1/devices/${id}/telemetry/latest`);
+      const row = (latest || []).find((r) => r.key === key) || (latest || [])[0];
+      return { id, row };
+    },
+    [deviceId, key]
+  );
+  const { data, error } = usePoll(loader, 3000);
+  const val = data?.row?.value;
+  const shown =
+    typeof val === "number" ? Number(val).toFixed(decimals) : val ?? "—";
+  return (
+    <WidgetShell widget={widget}>
+      {error && <p className="err">{error}</p>}
+      <div className="value-card">
+        <div className="value-card-num">
+          {shown}
+          {unit && <span className="value-card-unit">{unit}</span>}
+        </div>
+        <div className="value-card-key">{data?.row?.key || key}</div>
+        {data?.id && (
+          <Link className="muted" to={`/devices/${data.id}`}>
+            {data.id}
+          </Link>
+        )}
+      </div>
+    </WidgetShell>
+  );
+}
+
+/** OpenRemote / TB attributes card */
+export function AttributesCardWidget({ widget }) {
+  const deviceId = widget.config?.deviceId;
+  const scope = widget.config?.scope || "server";
+  const loader = useMemo(
+    () => async () => {
+      let id = deviceId;
+      if (!id) {
+        const devices = await api("/api/v1/devices");
+        id = devices[0]?.id;
+      }
+      if (!id) return [];
+      return api(`/api/v1/devices/${id}/attributes?scope=${encodeURIComponent(scope)}`);
+    },
+    [deviceId, scope]
+  );
+  const { data, error } = usePoll(loader, 5000);
+  const rows = data || [];
+  return (
+    <WidgetShell widget={widget} extra={<span className="muted">{scope}</span>}>
+      {error && <p className="err">{error}</p>}
+      {!rows.length ? (
+        <Empty icon="tune" title="No attributes" hint={`Scope: ${scope}`} />
+      ) : (
+        <ul className="attr-list">
+          {rows.slice(0, widget.config?.limit || 12).map((a) => (
+            <li key={`${a.scope}-${a.key}`}>
+              <span>{a.key}</span>
+              <strong>{typeof a.value === "object" ? JSON.stringify(a.value) : String(a.value)}</strong>
+            </li>
+          ))}
+        </ul>
+      )}
+    </WidgetShell>
+  );
 }
 
 export function LatestTelemetryWidget({ widget }) {
@@ -707,6 +790,10 @@ export function renderWidget(widget) {
       return <DeviceTableWidget widget={widget} />;
     case "alarm_table":
       return <AlarmTableWidget widget={widget} />;
+    case "value_card":
+      return <ValueCardWidget widget={widget} />;
+    case "attributes_card":
+      return <AttributesCardWidget widget={widget} />;
     case "latest_telemetry":
       return <LatestTelemetryWidget widget={widget} />;
     case "timeseries":

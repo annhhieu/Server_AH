@@ -16,21 +16,36 @@ import {
 export default function Devices() {
   const navigate = useNavigate();
   const [devices, setDevices] = useState([]);
+  const [profiles, setProfiles] = useState([]);
+  const [profilesById, setProfilesById] = useState({});
   const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const [profileId, setProfileId] = useState("");
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function load() {
-    setDevices(await api("/api/v1/devices"));
+    const [d, p] = await Promise.all([
+      api("/api/v1/devices"),
+      api("/api/v1/device-profiles").catch(() => []),
+    ]);
+    setDevices(d);
+    setProfiles(p);
+    setProfilesById(Object.fromEntries(p.map((x) => [x.id, x])));
   }
 
   useEffect(() => {
     load().catch((e) => setError(e.message));
   }, []);
+
+  function isOnline(d) {
+    if (!d?.last_seen) return false;
+    const age = Date.now() - new Date(d.last_seen).getTime();
+    return Number.isFinite(age) && age < 5 * 60 * 1000;
+  }
 
   const filtered = useMemo(() => {
     return devices.filter((d) => {
@@ -38,7 +53,11 @@ export default function Devices() {
         !q ||
         d.name.toLowerCase().includes(q.toLowerCase()) ||
         d.id.toLowerCase().includes(q.toLowerCase());
-      const matchS = statusFilter === "all" || d.status === statusFilter;
+      const matchS =
+        statusFilter === "all" ||
+        (statusFilter === "online" && isOnline(d)) ||
+        (statusFilter === "offline" && !isOnline(d) && d.status === "active") ||
+        d.status === statusFilter;
       return matchQ && matchS;
     });
   }, [devices, q, statusFilter]);
@@ -50,7 +69,10 @@ export default function Devices() {
     setError("");
     setToken("");
     try {
-      const resp = await api("/api/v1/devices", { method: "POST", body: { name } });
+      const resp = await api("/api/v1/devices", {
+        method: "POST",
+        body: { name, profile_id: profileId || null },
+      });
       setToken(resp.device_token);
       setName("");
       await load();
@@ -80,14 +102,20 @@ export default function Devices() {
           <div className="toolbar-left">
             <SearchBox value={q} onChange={setQ} placeholder="Search name or id…" />
             <div className="filter-chips">
-              {["all", "active", "inactive"].map((s) => (
+              {[
+                { id: "all", label: "All" },
+                { id: "online", label: "Online" },
+                { id: "offline", label: "Offline" },
+                { id: "active", label: "Active" },
+                { id: "disabled", label: "Disabled" },
+              ].map((s) => (
                 <button
-                  key={s}
+                  key={s.id}
                   type="button"
-                  className={`chip ${statusFilter === s ? "active" : ""}`}
-                  onClick={() => setStatusFilter(s)}
+                  className={`chip ${statusFilter === s.id ? "active" : ""}`}
+                  onClick={() => setStatusFilter(s.id)}
                 >
-                  {s}
+                  {s.label}
                 </button>
               ))}
             </div>
@@ -101,6 +129,16 @@ export default function Devices() {
         )}
         <Table
           columns={[
+            {
+              key: "presence",
+              label: "",
+              render: (d) => (
+                <span
+                  className={`presence-dot ${isOnline(d) ? "on" : "off"}`}
+                  title={isOnline(d) ? "Online (<5m)" : "Offline"}
+                />
+              ),
+            },
             { key: "name", label: "Name", render: (d) => <strong>{d.name}</strong> },
             {
               key: "id",
@@ -108,9 +146,22 @@ export default function Devices() {
               render: (d) => <span className="mono muted">{d.id}</span>,
             },
             {
-              key: "tenant_id",
-              label: "Tenant",
-              render: (d) => <span className="mono muted">{d.tenant_id}</span>,
+              key: "profile_id",
+              label: "Profile",
+              render: (d) => (
+                <span className="muted">
+                  {d.profile_id ? profilesById[d.profile_id]?.name || d.profile_id : "—"}
+                </span>
+              ),
+            },
+            {
+              key: "connectivity",
+              label: "Connectivity",
+              render: (d) => (
+                <span className={`conn-label ${isOnline(d) ? "on" : "off"}`}>
+                  {isOnline(d) ? "Online" : "Offline"}
+                </span>
+              ),
             },
             {
               key: "status",
@@ -119,7 +170,7 @@ export default function Devices() {
             },
             {
               key: "last_seen",
-              label: "Last activity time",
+              label: "Last activity",
               render: (d) => (
                 <span className="muted">
                   {d.last_seen ? new Date(d.last_seen).toLocaleString() : "—"}
@@ -160,6 +211,29 @@ export default function Devices() {
               required
             />
           </Field>
+          <Field label="Device profile (optional)">
+            <select
+              className="tb-select"
+              value={profileId}
+              onChange={(e) => setProfileId(e.target.value)}
+            >
+              <option value="">— None —</option>
+              {profiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {!profiles.length && (
+            <p className="muted" style={{ margin: 0 }}>
+              No profiles yet —{" "}
+              <a href="/profiles" onClick={(e) => { e.preventDefault(); navigate("/profiles"); }}>
+                create one
+              </a>{" "}
+              for transport defaults.
+            </p>
+          )}
           <p className="muted" style={{ margin: 0 }}>
             A one-time device token will be shown after creation — store it for MQTT auth.
           </p>

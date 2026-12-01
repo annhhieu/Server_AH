@@ -1,10 +1,11 @@
 use std::path::Path;
 
 use ah_domain::{
-    Alert, AuthContext, CreateDashboardRequest, CreateDeviceRequest, CreateDeviceResponse,
-    CreateFirmwareRequest, CreateRuleRequest, Dashboard, Device, DeviceOta, DeviceShadow,
-    DeviceStatus, EventKind, Firmware, NormalizedEvent, Role, Rule, TelemetryBatch, TelemetryPoint,
-    TelemetryReading, Tenant, UpdateDashboardRequest, User,
+    Alert, AuthContext, CreateDashboardRequest, CreateDeviceProfileRequest, CreateDeviceRequest,
+    CreateDeviceResponse, CreateFirmwareRequest, CreateRuleRequest, Dashboard, Device,
+    DeviceAttribute, DeviceOta, DeviceProfile, DeviceShadow, DeviceStatus, EventKind, Firmware,
+    NormalizedEvent, Role, Rule, TelemetryBatch, TelemetryPoint, TelemetryReading, Tenant,
+    UpdateDashboardRequest, User,
 };
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
@@ -123,7 +124,8 @@ impl Store {
         };
 
         let pool = SqlitePoolOptions::new()
-            .max_connections(8)
+            // Fewer writers reduce SQLITE_BUSY on NTFS/HDD volumes.
+            .max_connections(4)
             .connect(&url)
             .await
             .context("connect sqlite")?;
@@ -132,6 +134,17 @@ impl Store {
             .execute(&pool)
             .await?;
         sqlx::query("PRAGMA journal_mode = WAL;")
+            .execute(&pool)
+            .await?;
+        // Wait up to 30s on lock contention (API + ingest + fleets on NTFS/HDD).
+        sqlx::query("PRAGMA busy_timeout = 30000;")
+            .execute(&pool)
+            .await?;
+        sqlx::query("PRAGMA synchronous = NORMAL;")
+            .execute(&pool)
+            .await?;
+        // Keep WAL from ballooning on slow/NTFS volumes (was 60GB unchecked).
+        sqlx::query("PRAGMA wal_autocheckpoint = 1000;")
             .execute(&pool)
             .await?;
 
@@ -152,16 +165,114 @@ impl Store {
         let cols = sqlx::query("PRAGMA table_info(devices)")
             .fetch_all(&self.pool)
             .await?;
-        let has_tenant = cols.iter().any(|r| {
-            r.try_get::<String, _>("name")
-                .map(|n| n == "tenant_id")
-                .unwrap_or(false)
-        });
-        if !has_tenant {
+        let has = |name: &str| {
+            cols.iter().any(|r| {
+                r.try_get::<String, _>("name")
+                    .map(|n| n == name)
+                    .unwrap_or(false)
+            })
+        };
+        if !has("tenant_id") {
             sqlx::query("ALTER TABLE devices ADD COLUMN tenant_id TEXT")
                 .execute(&self.pool)
                 .await?;
         }
+        if !has("profile_id") {
+            sqlx::query("ALTER TABLE devices ADD COLUMN profile_id TEXT")
+                .execute(&self.pool)
+                .await?;
+        }
+        if !has("labels") {
+            sqlx::query("ALTER TABLE devices ADD COLUMN labels TEXT NOT NULL DEFAULT '{}'")
+                .execute(&self.pool)
+                .await?;
+        }
+        let rule_cols = sqlx::query("PRAGMA table_info(rules)")
+            .fetch_all(&self.pool)
+            .await?;
+        let has_rule = |name: &str| {
+            rule_cols.iter().any(|r| {
+                r.try_get::<String, _>("name")
+                    .map(|n| n == name)
+                    .unwrap_or(false)
+            })
+        };
+        if !has_rule("device_id") {
+            sqlx::query("ALTER TABLE rules ADD COLUMN device_id TEXT")
+                .execute(&self.pool)
+                .await?;
+        }
+        let alert_cols = sqlx::query("PRAGMA table_info(alerts)")
+            .fetch_all(&self.pool)
+            .await?;
+        let has_alert = |name: &str| {
+            alert_cols.iter().any(|r| {
+                r.try_get::<String, _>("name")
+                    .map(|n| n == name)
+                    .unwrap_or(false)
+            })
+        };
+        if !has_alert("severity") {
+            sqlx::query("ALTER TABLE alerts ADD COLUMN severity TEXT")
+                .execute(&self.pool)
+                .await?;
+        }
+        // Ensure TB-parity tables exist even if migration file was applied partially.
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS device_profiles (
+                id TEXT PRIMARY KEY NOT NULL,
+                tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                description TEXT,
+                transport TEXT NOT NULL DEFAULT 'mqtt',
+                default_keys TEXT NOT NULL DEFAULT '[]',
+                config TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                UNIQUE (tenant_id, name)
+            )
+            "#,
+        )
+        .execute(&self.pool)
+        .await?;
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS device_attributes (
+                device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+                scope TEXT NOT NULL CHECK (scope IN ('client', 'shared', 'server')),
+                key TEXT NOT NULL,
+                value_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (device_id, scope, key)
+            )
+            "#,
+        )
+        .execute(&self.pool)
+        .await?;
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS audit_log (
+                id TEXT PRIMARY KEY NOT NULL,
+                tenant_id TEXT,
+                actor TEXT NOT NULL,
+                action TEXT NOT NULL,
+                target TEXT,
+                detail TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            )
+            "#,
+        )
+        .execute(&self.pool)
+        .await?;
+        sqlx::query("CREATE INDEX IF NOT EXISTS idx_profiles_tenant ON device_profiles(tenant_id)")
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("CREATE INDEX IF NOT EXISTS idx_attrs_device ON device_attributes(device_id, scope)")
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC)")
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 
@@ -370,16 +481,29 @@ impl Store {
             .await?
         };
         let Some(row) = row else {
-            // burn the same CPU as a real check to reduce user-enumeration timing leaks
-            let _ = constant_time_eq(&hash_password(password), &hash_password("dummy-miss"));
+            // Burn similar CPU as a real argon2 verify to reduce user-enumeration timing leaks.
+            let _ = verify_password(
+                password,
+                "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+            );
             return Ok(None);
         };
         let hash: String = row.try_get("password_hash")?;
-        if !constant_time_eq(&hash, &hash_password(password)) {
+        let user_id: String = row.try_get("id")?;
+        if !verify_password(password, &hash) {
             return Ok(None);
         }
+        // Transparent upgrade: legacy peppered SHA-256 → argon2id
+        if !hash.starts_with("$argon2") {
+            let upgraded = hash_password(password);
+            let _ = sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+                .bind(&upgraded)
+                .bind(&user_id)
+                .execute(&self.pool)
+                .await;
+        }
         Ok(Some(AuthContext {
-            user_id: row.try_get("id")?,
+            user_id,
             tenant_id: row.try_get("tenant_id")?,
             role: Role::parse(row.try_get::<String, _>("role")?.as_str())
                 .ok_or_else(|| anyhow!("bad role"))?,
@@ -499,17 +623,20 @@ impl Store {
         let token_hash = hash_token(&token);
         let now = Utc::now();
 
+        let labels = req.labels.clone().unwrap_or_else(|| json!({}));
         let mut tx = self.pool.begin().await?;
         sqlx::query(
             r#"
-            INSERT INTO devices (id, tenant_id, name, status, token_hash, created_at, last_seen)
-            VALUES (?, ?, ?, 'active', ?, ?, NULL)
+            INSERT INTO devices (id, tenant_id, name, status, token_hash, profile_id, labels, created_at, last_seen)
+            VALUES (?, ?, ?, 'active', ?, ?, ?, ?, NULL)
             "#,
         )
         .bind(&id)
         .bind(tenant_id)
         .bind(&req.name)
         .bind(&token_hash)
+        .bind(&req.profile_id)
+        .bind(labels.to_string())
         .bind(now.to_rfc3339())
         .execute(&mut *tx)
         .await
@@ -543,6 +670,8 @@ impl Store {
                 tenant_id: tenant_id.to_string(),
                 name: req.name,
                 status: DeviceStatus::Active,
+                profile_id: req.profile_id,
+                labels,
                 created_at: now,
                 last_seen: None,
             },
@@ -553,7 +682,7 @@ impl Store {
     pub async fn list_devices(&self, tenant_id: &str) -> Result<Vec<Device>> {
         let rows = sqlx::query(
             r#"
-            SELECT id, tenant_id, name, status, created_at, last_seen
+            SELECT id, tenant_id, name, status, profile_id, labels, created_at, last_seen
             FROM devices WHERE tenant_id = ?
             ORDER BY created_at DESC
             "#,
@@ -567,7 +696,7 @@ impl Store {
     pub async fn get_device(&self, tenant_id: &str, id: &str) -> Result<Option<Device>> {
         let row = sqlx::query(
             r#"
-            SELECT id, tenant_id, name, status, created_at, last_seen
+            SELECT id, tenant_id, name, status, profile_id, labels, created_at, last_seen
             FROM devices WHERE id = ? AND tenant_id = ?
             "#,
         )
@@ -581,7 +710,7 @@ impl Store {
     pub async fn get_device_any(&self, id: &str) -> Result<Option<Device>> {
         let row = sqlx::query(
             r#"
-            SELECT id, tenant_id, name, status, created_at, last_seen
+            SELECT id, tenant_id, name, status, profile_id, labels, created_at, last_seen
             FROM devices WHERE id = ?
             "#,
         )
@@ -591,12 +720,12 @@ impl Store {
         row.map(row_to_device).transpose()
     }
 
-    /// MQTT device auth: username = device_id, password = device_token (shown once at create).
+    /// MQTT/HTTP device auth: username = device_id, password = device_token (shown once at create).
     pub async fn authenticate_device(&self, device_id: &str, raw_token: &str) -> Result<bool> {
         if device_id.is_empty() || raw_token.is_empty() {
             return Ok(false);
         }
-        let row = sqlx::query("SELECT token_hash FROM devices WHERE id = ?")
+        let row = sqlx::query("SELECT token_hash, status FROM devices WHERE id = ?")
             .bind(device_id)
             .fetch_optional(&self.pool)
             .await?;
@@ -604,8 +733,303 @@ impl Store {
             let _ = constant_time_eq(&hash_token(raw_token), &hash_token("dummy-miss"));
             return Ok(false);
         };
+        let status: String = row.try_get("status")?;
+        if status != "active" {
+            return Ok(false);
+        }
         let hash: String = row.try_get("token_hash")?;
         Ok(constant_time_eq(&hash, &hash_token(raw_token)))
+    }
+
+    pub async fn set_device_status(
+        &self,
+        tenant_id: &str,
+        device_id: &str,
+        status: DeviceStatus,
+    ) -> Result<Device> {
+        let r = sqlx::query("UPDATE devices SET status = ? WHERE id = ? AND tenant_id = ?")
+            .bind(status.as_str())
+            .bind(device_id)
+            .bind(tenant_id)
+            .execute(&self.pool)
+            .await?;
+        if r.rows_affected() == 0 {
+            return Err(anyhow!("device not found"));
+        }
+        self.get_device(tenant_id, device_id)
+            .await?
+            .ok_or_else(|| anyhow!("device missing"))
+    }
+
+    pub async fn delete_device(&self, tenant_id: &str, device_id: &str) -> Result<()> {
+        // Explicit cascade for tables that may lack ON DELETE CASCADE on older schemas.
+        sqlx::query("DELETE FROM device_attributes WHERE device_id = ?")
+            .bind(device_id)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("DELETE FROM device_shadows WHERE device_id = ?")
+            .bind(device_id)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("DELETE FROM device_ota WHERE device_id = ?")
+            .bind(device_id)
+            .execute(&self.pool)
+            .await?;
+        let r = sqlx::query("DELETE FROM devices WHERE id = ? AND tenant_id = ?")
+            .bind(device_id)
+            .bind(tenant_id)
+            .execute(&self.pool)
+            .await?;
+        if r.rows_affected() == 0 {
+            return Err(anyhow!("device not found"));
+        }
+        Ok(())
+    }
+
+    pub async fn rotate_device_token(
+        &self,
+        tenant_id: &str,
+        device_id: &str,
+    ) -> Result<String> {
+        self.get_device(tenant_id, device_id)
+            .await?
+            .ok_or_else(|| anyhow!("device not found"))?;
+        let token = generate_token();
+        sqlx::query("UPDATE devices SET token_hash = ? WHERE id = ? AND tenant_id = ?")
+            .bind(hash_token(&token))
+            .bind(device_id)
+            .bind(tenant_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(token)
+    }
+
+    // ---- Device profiles (ThingsBoard-style) ----
+
+    pub async fn create_device_profile(
+        &self,
+        tenant_id: &str,
+        req: CreateDeviceProfileRequest,
+    ) -> Result<DeviceProfile> {
+        let id = format!("prf_{}", Uuid::new_v4().simple());
+        let now = Utc::now();
+        let default_keys = req.default_keys.unwrap_or_else(|| json!([]));
+        let config = req.config.unwrap_or_else(|| json!({}));
+        sqlx::query(
+            r#"
+            INSERT INTO device_profiles (id, tenant_id, name, description, transport, default_keys, config, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            "#,
+        )
+        .bind(&id)
+        .bind(tenant_id)
+        .bind(&req.name)
+        .bind(&req.description)
+        .bind(&req.transport)
+        .bind(default_keys.to_string())
+        .bind(config.to_string())
+        .bind(now.to_rfc3339())
+        .execute(&self.pool)
+        .await?;
+        Ok(DeviceProfile {
+            id,
+            tenant_id: tenant_id.to_string(),
+            name: req.name,
+            description: req.description,
+            transport: req.transport,
+            default_keys,
+            config,
+            created_at: now,
+        })
+    }
+
+    pub async fn list_device_profiles(&self, tenant_id: &str) -> Result<Vec<DeviceProfile>> {
+        let rows = sqlx::query(
+            "SELECT id, tenant_id, name, description, transport, default_keys, config, created_at FROM device_profiles WHERE tenant_id = ? ORDER BY name",
+        )
+        .bind(tenant_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(row_to_profile).collect()
+    }
+
+    pub async fn get_device_profile(
+        &self,
+        tenant_id: &str,
+        id: &str,
+    ) -> Result<Option<DeviceProfile>> {
+        let row = sqlx::query(
+            "SELECT id, tenant_id, name, description, transport, default_keys, config, created_at FROM device_profiles WHERE id = ? AND tenant_id = ?",
+        )
+        .bind(id)
+        .bind(tenant_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(row_to_profile).transpose()
+    }
+
+    pub async fn delete_device_profile(&self, tenant_id: &str, id: &str) -> Result<()> {
+        sqlx::query("UPDATE devices SET profile_id = NULL WHERE profile_id = ? AND tenant_id = ?")
+            .bind(id)
+            .bind(tenant_id)
+            .execute(&self.pool)
+            .await?;
+        let r = sqlx::query("DELETE FROM device_profiles WHERE id = ? AND tenant_id = ?")
+            .bind(id)
+            .bind(tenant_id)
+            .execute(&self.pool)
+            .await?;
+        if r.rows_affected() == 0 {
+            return Err(anyhow!("profile not found"));
+        }
+        Ok(())
+    }
+
+    // ---- Device attributes (client / shared / server) ----
+
+    pub async fn upsert_device_attributes(
+        &self,
+        device_id: &str,
+        scope: &str,
+        attrs: &Value,
+    ) -> Result<Vec<DeviceAttribute>> {
+        match scope {
+            "client" | "shared" | "server" => {}
+            _ => return Err(anyhow!("scope must be client|shared|server")),
+        }
+        let obj = attrs
+            .as_object()
+            .ok_or_else(|| anyhow!("attributes must be a JSON object"))?;
+        let now = Utc::now();
+        let mut out = Vec::new();
+        for (key, value) in obj {
+            sqlx::query(
+                r#"
+                INSERT INTO device_attributes (device_id, scope, key, value_json, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(device_id, scope, key) DO UPDATE SET
+                  value_json = excluded.value_json,
+                  updated_at = excluded.updated_at
+                "#,
+            )
+            .bind(device_id)
+            .bind(scope)
+            .bind(key)
+            .bind(value.to_string())
+            .bind(now.to_rfc3339())
+            .execute(&self.pool)
+            .await?;
+            out.push(DeviceAttribute {
+                device_id: device_id.to_string(),
+                scope: scope.to_string(),
+                key: key.clone(),
+                value: value.clone(),
+                updated_at: now,
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn list_device_attributes(
+        &self,
+        device_id: &str,
+        scope: Option<&str>,
+    ) -> Result<Vec<DeviceAttribute>> {
+        let rows = if let Some(scope) = scope {
+            sqlx::query(
+                "SELECT device_id, scope, key, value_json, updated_at FROM device_attributes WHERE device_id = ? AND scope = ? ORDER BY key",
+            )
+            .bind(device_id)
+            .bind(scope)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query(
+                "SELECT device_id, scope, key, value_json, updated_at FROM device_attributes WHERE device_id = ? ORDER BY scope, key",
+            )
+            .bind(device_id)
+            .fetch_all(&self.pool)
+            .await?
+        };
+        rows.into_iter()
+            .map(|r| {
+                Ok(DeviceAttribute {
+                    device_id: r.try_get("device_id")?,
+                    scope: r.try_get("scope")?,
+                    key: r.try_get("key")?,
+                    value: parse_json(r.try_get::<String, _>("value_json")?)?,
+                    updated_at: parse_ts(r.try_get("updated_at")?)?,
+                })
+            })
+            .collect()
+    }
+
+    pub async fn delete_device_attribute(
+        &self,
+        device_id: &str,
+        scope: &str,
+        key: &str,
+    ) -> Result<()> {
+        sqlx::query(
+            "DELETE FROM device_attributes WHERE device_id = ? AND scope = ? AND key = ?",
+        )
+        .bind(device_id)
+        .bind(scope)
+        .bind(key)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn audit(
+        &self,
+        tenant_id: Option<&str>,
+        actor: &str,
+        action: &str,
+        target: Option<&str>,
+        detail: Value,
+    ) -> Result<()> {
+        let id = format!("aud_{}", Uuid::new_v4().simple());
+        sqlx::query(
+            "INSERT INTO audit_log (id, tenant_id, actor, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(tenant_id)
+        .bind(actor)
+        .bind(action)
+        .bind(target)
+        .bind(detail.to_string())
+        .bind(Utc::now().to_rfc3339())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn list_audit(
+        &self,
+        tenant_id: &str,
+        limit: i64,
+    ) -> Result<Vec<Value>> {
+        let rows = sqlx::query(
+            "SELECT id, tenant_id, actor, action, target, detail, created_at FROM audit_log WHERE tenant_id = ? OR tenant_id IS NULL ORDER BY created_at DESC LIMIT ?",
+        )
+        .bind(tenant_id)
+        .bind(limit.clamp(1, 500))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(json!({
+                    "id": r.try_get::<String, _>("id")?,
+                    "tenant_id": r.try_get::<Option<String>, _>("tenant_id")?,
+                    "actor": r.try_get::<String, _>("actor")?,
+                    "action": r.try_get::<String, _>("action")?,
+                    "target": r.try_get::<Option<String>, _>("target")?,
+                    "detail": parse_json(r.try_get::<String, _>("detail")?)?,
+                    "created_at": r.try_get::<String, _>("created_at")?,
+                }))
+            })
+            .collect()
     }
 
     pub async fn get_shadow(&self, device_id: &str) -> Result<Option<DeviceShadow>> {
@@ -930,37 +1354,59 @@ impl Store {
         let m_cut = (now - ChronoDuration::days(m_days)).to_rfc3339();
         let cold_cut = (now - ChronoDuration::days(cold_days)).to_rfc3339();
 
-        let purged_raw = sqlx::query("DELETE FROM telemetry_readings WHERE ts < ?")
+        // Chunked deletes — full-table DELETEs on NTFS held WRITE locks for 5–16s+.
+        let mut purged_raw = 0u64;
+        for _ in 0..8 {
+            let n = sqlx::query(
+                "DELETE FROM telemetry_readings WHERE rowid IN (SELECT rowid FROM telemetry_readings WHERE ts < ? LIMIT 5000)",
+            )
             .bind(&raw_cut)
             .execute(&self.pool)
             .await?
             .rows_affected();
-        // drop orphan events
+            purged_raw += n;
+            if n < 5000 {
+                break;
+            }
+        }
+        // Lightweight orphan prune (bounded)
         sqlx::query(
             r#"
             DELETE FROM telemetry_events
-            WHERE event_id NOT IN (SELECT DISTINCT event_id FROM telemetry_readings)
+            WHERE rowid IN (
+              SELECT e.rowid FROM telemetry_events e
+              WHERE NOT EXISTS (
+                SELECT 1 FROM telemetry_readings r WHERE r.event_id = e.event_id
+              )
+              LIMIT 2000
+            )
             "#,
         )
         .execute(&self.pool)
         .await
         .ok();
 
-        let purged_1m = sqlx::query("DELETE FROM telemetry_agg_1m WHERE bucket_ts < ?")
-            .bind(&m_cut)
-            .execute(&self.pool)
-            .await?
-            .rows_affected();
-        let purged_1h = sqlx::query("DELETE FROM telemetry_agg_1h WHERE bucket_ts < ?")
-            .bind(&cold_cut)
-            .execute(&self.pool)
-            .await?
-            .rows_affected();
-        let purged_1d = sqlx::query("DELETE FROM telemetry_agg_1d WHERE bucket_ts < ?")
-            .bind(&cold_cut)
-            .execute(&self.pool)
-            .await?
-            .rows_affected();
+        let purged_1m = sqlx::query(
+            "DELETE FROM telemetry_agg_1m WHERE rowid IN (SELECT rowid FROM telemetry_agg_1m WHERE bucket_ts < ? LIMIT 5000)",
+        )
+        .bind(&m_cut)
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
+        let purged_1h = sqlx::query(
+            "DELETE FROM telemetry_agg_1h WHERE rowid IN (SELECT rowid FROM telemetry_agg_1h WHERE bucket_ts < ? LIMIT 5000)",
+        )
+        .bind(&cold_cut)
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
+        let purged_1d = sqlx::query(
+            "DELETE FROM telemetry_agg_1d WHERE rowid IN (SELECT rowid FROM telemetry_agg_1d WHERE bucket_ts < ? LIMIT 5000)",
+        )
+        .bind(&cold_cut)
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
 
         sqlx::query(
             r#"
@@ -985,6 +1431,10 @@ impl Store {
                 .await
                 .ok();
         }
+        // Flush WAL so disk usage stays near the real DB size (NTFS-friendly).
+        let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE);")
+            .execute(&self.pool)
+            .await;
 
         Ok(CompactionReport {
             rolled_1m,
@@ -1134,8 +1584,8 @@ impl Store {
         let now = Utc::now();
         sqlx::query(
             r#"
-            INSERT INTO rules (id, tenant_id, name, enabled, metric, operator, threshold, severity, webhook_url, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO rules (id, tenant_id, name, enabled, metric, operator, threshold, severity, webhook_url, device_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(&id)
@@ -1147,6 +1597,7 @@ impl Store {
         .bind(req.threshold)
         .bind(&req.severity)
         .bind(&req.webhook_url)
+        .bind(&req.device_id)
         .bind(now.to_rfc3339())
         .execute(&self.pool)
         .await?;
@@ -1160,13 +1611,14 @@ impl Store {
             threshold: req.threshold,
             severity: req.severity,
             webhook_url: req.webhook_url,
+            device_id: req.device_id,
             created_at: now,
         })
     }
 
     pub async fn list_rules(&self, tenant_id: &str) -> Result<Vec<Rule>> {
         let rows = sqlx::query(
-            "SELECT id, tenant_id, name, enabled, metric, operator, threshold, severity, webhook_url, created_at FROM rules WHERE tenant_id = ? ORDER BY created_at DESC",
+            "SELECT id, tenant_id, name, enabled, metric, operator, threshold, severity, webhook_url, device_id, created_at FROM rules WHERE tenant_id = ? ORDER BY created_at DESC",
         )
         .bind(tenant_id)
         .fetch_all(&self.pool)
@@ -1177,16 +1629,41 @@ impl Store {
     pub async fn list_enabled_rules_for_device(&self, device_id: &str) -> Result<Vec<Rule>> {
         let rows = sqlx::query(
             r#"
-            SELECT r.id, r.tenant_id, r.name, r.enabled, r.metric, r.operator, r.threshold, r.severity, r.webhook_url, r.created_at
+            SELECT r.id, r.tenant_id, r.name, r.enabled, r.metric, r.operator, r.threshold, r.severity, r.webhook_url, r.device_id, r.created_at
             FROM rules r
             JOIN devices d ON d.tenant_id = r.tenant_id
             WHERE d.id = ? AND r.enabled = 1
+              AND (r.device_id IS NULL OR r.device_id = '' OR r.device_id = ?)
             "#,
         )
+        .bind(device_id)
         .bind(device_id)
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter().map(row_to_rule).collect()
+    }
+
+    pub async fn clear_open_alerts(
+        &self,
+        tenant_id: &str,
+        rule_id: &str,
+        device_id: &str,
+    ) -> Result<u64> {
+        let now = Utc::now().to_rfc3339();
+        let r = sqlx::query(
+            r#"
+            UPDATE alerts
+            SET status = 'resolved', updated_at = ?, message = message || ' (auto-cleared)'
+            WHERE tenant_id = ? AND rule_id = ? AND device_id = ? AND status = 'open'
+            "#,
+        )
+        .bind(now)
+        .bind(tenant_id)
+        .bind(rule_id)
+        .bind(device_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(r.rows_affected())
     }
 
     pub async fn set_rule_enabled(&self, tenant_id: &str, rule_id: &str, enabled: bool) -> Result<()> {
@@ -1239,10 +1716,15 @@ impl Store {
         }
         let id = format!("alt_{}", Uuid::new_v4().simple());
         let now = Utc::now();
+        let severity: Option<String> = sqlx::query_scalar("SELECT severity FROM rules WHERE id = ?")
+            .bind(rule_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .flatten();
         sqlx::query(
             r#"
-            INSERT INTO alerts (id, tenant_id, rule_id, device_id, status, message, value, created_at, updated_at)
-            VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?)
+            INSERT INTO alerts (id, tenant_id, rule_id, device_id, status, message, value, severity, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)
             "#,
         )
         .bind(&id)
@@ -1251,6 +1733,7 @@ impl Store {
         .bind(device_id)
         .bind(message)
         .bind(value)
+        .bind(&severity)
         .bind(now.to_rfc3339())
         .bind(now.to_rfc3339())
         .execute(&self.pool)
@@ -1263,6 +1746,7 @@ impl Store {
             status: "open".into(),
             message: message.to_string(),
             value: Some(value),
+            severity,
             created_at: now,
             updated_at: now,
         })
@@ -1271,7 +1755,7 @@ impl Store {
     pub async fn list_alerts(&self, tenant_id: &str, status: Option<&str>) -> Result<Vec<Alert>> {
         let rows = if let Some(status) = status {
             sqlx::query(
-                "SELECT id, tenant_id, rule_id, device_id, status, message, value, created_at, updated_at FROM alerts WHERE tenant_id = ? AND status = ? ORDER BY created_at DESC",
+                "SELECT id, tenant_id, rule_id, device_id, status, message, value, severity, created_at, updated_at FROM alerts WHERE tenant_id = ? AND status = ? ORDER BY created_at DESC",
             )
             .bind(tenant_id)
             .bind(status)
@@ -1279,7 +1763,7 @@ impl Store {
             .await?
         } else {
             sqlx::query(
-                "SELECT id, tenant_id, rule_id, device_id, status, message, value, created_at, updated_at FROM alerts WHERE tenant_id = ? ORDER BY created_at DESC",
+                "SELECT id, tenant_id, rule_id, device_id, status, message, value, severity, created_at, updated_at FROM alerts WHERE tenant_id = ? ORDER BY created_at DESC",
             )
             .bind(tenant_id)
             .fetch_all(&self.pool)
@@ -1290,7 +1774,7 @@ impl Store {
 
     pub async fn get_alert(&self, tenant_id: &str, id: &str) -> Result<Option<Alert>> {
         let row = sqlx::query(
-            "SELECT id, tenant_id, rule_id, device_id, status, message, value, created_at, updated_at FROM alerts WHERE id = ? AND tenant_id = ?",
+            "SELECT id, tenant_id, rule_id, device_id, status, message, value, severity, created_at, updated_at FROM alerts WHERE id = ? AND tenant_id = ?",
         )
         .bind(id)
         .bind(tenant_id)
@@ -1732,11 +2216,35 @@ fn sample_dashboard_templates() -> Vec<(&'static str, &'static str, &'static str
                         }
                     },
                     {
+                        "id": "w_temp",
+                        "type": "value_card",
+                        "title": "Temperature",
+                        "icon": "thermostat",
+                        "col": 0, "row": 2, "sizeX": 6, "sizeY": 4,
+                        "config": { "deviceId": null, "key": "temp", "unit": "°C", "decimals": 1 }
+                    },
+                    {
+                        "id": "w_hum",
+                        "type": "value_card",
+                        "title": "Humidity",
+                        "icon": "water_drop",
+                        "col": 6, "row": 2, "sizeX": 6, "sizeY": 4,
+                        "config": { "deviceId": null, "key": "humidity", "unit": "%", "decimals": 0 }
+                    },
+                    {
+                        "id": "w_attrs",
+                        "type": "attributes_card",
+                        "title": "Server attributes",
+                        "icon": "tune",
+                        "col": 12, "row": 2, "sizeX": 12, "sizeY": 4,
+                        "config": { "deviceId": null, "scope": "server" }
+                    },
+                    {
                         "id": "w_latest",
                         "type": "latest_telemetry",
                         "title": "Latest telemetry",
                         "icon": "speed",
-                        "col": 0, "row": 2, "sizeX": 8, "sizeY": 6,
+                        "col": 0, "row": 6, "sizeX": 8, "sizeY": 6,
                         "config": { "deviceId": null }
                     },
                     {
@@ -1744,7 +2252,7 @@ fn sample_dashboard_templates() -> Vec<(&'static str, &'static str, &'static str
                         "type": "timeseries",
                         "title": "Telemetry history",
                         "icon": "show_chart",
-                        "col": 8, "row": 2, "sizeX": 16, "sizeY": 8,
+                        "col": 8, "row": 6, "sizeX": 16, "sizeY": 8,
                         "config": { "deviceId": null, "limit": 100 }
                     },
                     {
@@ -1752,7 +2260,7 @@ fn sample_dashboard_templates() -> Vec<(&'static str, &'static str, &'static str
                         "type": "shadow_card",
                         "title": "Reported shadow",
                         "icon": "cloud",
-                        "col": 0, "row": 8, "sizeX": 8, "sizeY": 4,
+                        "col": 0, "row": 12, "sizeX": 8, "sizeY": 4,
                         "config": { "deviceId": null }
                     }
                 ]
@@ -1832,8 +2340,29 @@ pub fn hash_token(token: &str) -> String {
 }
 
 fn hash_password(password: &str) -> String {
-    // Peppered SHA-256 (lab). Prefer argon2id before internet exposure.
-    hash_token(&format!("ah$v1$server_ah${password}"))
+    use argon2::password_hash::{PasswordHasher, SaltString};
+    use argon2::Argon2;
+    let salt = SaltString::generate(&mut rand::thread_rng());
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .expect("argon2 hash")
+        .to_string()
+}
+
+fn verify_password(password: &str, stored: &str) -> bool {
+    if stored.starts_with("$argon2") {
+        use argon2::password_hash::{PasswordHash, PasswordVerifier};
+        use argon2::Argon2;
+        let Ok(parsed) = PasswordHash::new(stored) else {
+            return false;
+        };
+        return Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok();
+    }
+    // Legacy peppered SHA-256 (pre-0.2.0)
+    let legacy = hash_token(&format!("ah$v1$server_ah${password}"));
+    constant_time_eq(stored, &legacy)
 }
 
 fn constant_time_eq(a: &str, b: &str) -> bool {
@@ -1907,16 +2436,36 @@ fn shallow_merge(base: &Value, patch: &Value) -> Value {
     }
 }
 
+fn row_to_profile(row: sqlx::sqlite::SqliteRow) -> Result<DeviceProfile> {
+    Ok(DeviceProfile {
+        id: row.try_get("id")?,
+        tenant_id: row.try_get("tenant_id")?,
+        name: row.try_get("name")?,
+        description: row.try_get("description")?,
+        transport: row.try_get("transport")?,
+        default_keys: parse_json(row.try_get::<String, _>("default_keys")?)?,
+        config: parse_json(row.try_get::<String, _>("config")?)?,
+        created_at: parse_ts(row.try_get("created_at")?)?,
+    })
+}
+
 fn row_to_device(row: sqlx::sqlite::SqliteRow) -> Result<Device> {
     let status_s: String = row.try_get("status")?;
     let status = DeviceStatus::parse(&status_s).ok_or_else(|| anyhow!("bad status"))?;
     let last_seen: Option<String> = row.try_get("last_seen")?;
     let tenant_id: Option<String> = row.try_get("tenant_id").ok();
+    let profile_id: Option<String> = row.try_get("profile_id").ok().flatten();
+    let labels_s: Option<String> = row.try_get("labels").ok();
     Ok(Device {
         id: row.try_get("id")?,
         tenant_id: tenant_id.unwrap_or_default(),
         name: row.try_get("name")?,
         status,
+        profile_id,
+        labels: labels_s
+            .map(parse_json)
+            .transpose()?
+            .unwrap_or_else(|| json!({})),
         created_at: parse_ts(row.try_get("created_at")?)?,
         last_seen: last_seen.map(parse_ts).transpose()?,
     })
@@ -1980,6 +2529,7 @@ fn dir_size_bytes(path: &Path) -> u64 {
 
 fn row_to_rule(row: sqlx::sqlite::SqliteRow) -> Result<Rule> {
     let enabled: i64 = row.try_get("enabled")?;
+    let device_id: Option<String> = row.try_get("device_id").ok().flatten();
     Ok(Rule {
         id: row.try_get("id")?,
         tenant_id: row.try_get("tenant_id")?,
@@ -1990,6 +2540,7 @@ fn row_to_rule(row: sqlx::sqlite::SqliteRow) -> Result<Rule> {
         threshold: row.try_get("threshold")?,
         severity: row.try_get("severity")?,
         webhook_url: row.try_get("webhook_url")?,
+        device_id,
         created_at: parse_ts(row.try_get("created_at")?)?,
     })
 }
@@ -2003,6 +2554,7 @@ fn row_to_alert(row: sqlx::sqlite::SqliteRow) -> Result<Alert> {
         status: row.try_get("status")?,
         message: row.try_get("message")?,
         value: row.try_get("value")?,
+        severity: row.try_get("severity").ok().flatten(),
         created_at: parse_ts(row.try_get("created_at")?)?,
         updated_at: parse_ts(row.try_get("updated_at")?)?,
     })

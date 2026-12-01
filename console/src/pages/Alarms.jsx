@@ -45,8 +45,8 @@ export default function Alarms() {
   return (
     <>
       <PageHeader
-        title="Alarm details"
-        subtitle="Monitor and acknowledge active alarms across devices"
+        title="Alarms"
+        subtitle="Monitor severity, acknowledge, and clear alarms across your fleet"
       />
 
       <Panel>
@@ -85,7 +85,9 @@ export default function Alarms() {
               key: "severity",
               label: "Severity",
               render: (a) => (
-                <SeverityBadge severity={rulesById[a.rule_id]?.severity || "warning"} />
+                <SeverityBadge
+                  severity={a.severity || rulesById[a.rule_id]?.severity || "warning"}
+                />
               ),
             },
             {

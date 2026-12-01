@@ -13,7 +13,41 @@ Cách đọc tag Git: `v0.1.0` = bản phát hành 0.1.0 trên GitHub Releases /
 
 ### Planned
 
-- (để trống — ghi vào đây trước khi bump version lần sau)
+- Profile-level alarm rules & calculated fields (ThingsBoard parity)
+- Dashboard entity aliases / drill-down states
+- WebSocket live telemetry stream
+
+---
+
+## [0.2.0] — 2026-12-01
+
+### Added
+
+- Device profiles API + Profiles console page (TB-style transport defaults)
+- Device attributes (client / shared / server) REST + UI tabs
+- HTTP device transport: `POST /api/v1/http/{device_id}/telemetry|attributes`
+- Alarm severity on alerts + rule auto-clear when condition recovers
+- Scoped rules (`device_id`) and audit log API
+- Dashboard widgets: `value_card`, `attributes_card`
+- Presence UX: online/offline filters & dots (AWS Fleet Hub / TB pattern)
+- Continuous product eval harness: `scripts/eval-loop.py` (100-cycle)
+- Multi-platform design research notes (ThingsBoard, OpenRemote, HA, AWS, ChirpStack, DeviceHive)
+
+### Security
+
+- Argon2id password hashing with transparent upgrade from legacy SHA-256
+- Login rate limiting + boot_id session revoke (unchanged, hardened paths)
+- Audit events for profile/device admin actions
+
+### Fixed
+
+- SQLite lock storms on NTFS/HDD: busy_timeout, chunked compaction deletes, WAL checkpoint, deferred compaction
+- WAL balloon (~60GB) truncated; autocheckpoint enforced
+
+### Changed
+
+- Workspace / console version → `0.2.0`
+- Compaction configurable via `COMPACTION_DELAY_SECS`, `COMPACTION_INTERVAL_SECS`, `COMPACTION_DISABLED`
 
 ---
 
@@ -29,5 +63,6 @@ Cách đọc tag Git: `v0.1.0` = bản phát hành 0.1.0 trên GitHub Releases /
 - Examples tách server: `AH_VirtualFleet`, `AH_MotelFleet`
 - Docs: architecture, security, remote-devices, storage, dashboards
 
-[Unreleased]: https://github.com/annhhieu/Server_AH/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/annhhieu/Server_AH/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/annhhieu/Server_AH/releases/tag/v0.2.0
 [0.1.0]: https://github.com/annhhieu/Server_AH/releases/tag/v0.1.0

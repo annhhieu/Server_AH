@@ -19,3 +19,5 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 tokio = { workspace = true }
 subtle = { workspace = true }
+argon2 = { workspace = true }
+password-hash = { workspace = true }

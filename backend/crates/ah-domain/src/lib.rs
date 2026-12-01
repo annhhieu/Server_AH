@@ -68,8 +68,50 @@ pub struct Device {
     pub tenant_id: String,
     pub name: String,
     pub status: DeviceStatus,
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    #[serde(default)]
+    pub labels: Value,
     pub created_at: DateTime<Utc>,
     pub last_seen: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceProfile {
+    pub id: String,
+    pub tenant_id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub transport: String,
+    pub default_keys: Value,
+    pub config: Value,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateDeviceProfileRequest {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default = "default_transport")]
+    pub transport: String,
+    #[serde(default)]
+    pub default_keys: Option<Value>,
+    #[serde(default)]
+    pub config: Option<Value>,
+}
+
+fn default_transport() -> String {
+    "mqtt".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceAttribute {
+    pub device_id: String,
+    pub scope: String,
+    pub key: String,
+    pub value: Value,
+    pub updated_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,6 +183,10 @@ pub struct CreateDeviceRequest {
     pub name: String,
     #[serde(default)]
     pub id: Option<String>,
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    #[serde(default)]
+    pub labels: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -160,6 +206,8 @@ pub struct Rule {
     pub threshold: f64,
     pub severity: String,
     pub webhook_url: Option<String>,
+    #[serde(default)]
+    pub device_id: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -175,6 +223,9 @@ pub struct CreateRuleRequest {
     pub webhook_url: Option<String>,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// When set, rule only applies to this device (ThingsBoard-style scoping).
+    #[serde(default)]
+    pub device_id: Option<String>,
 }
 
 fn default_severity() -> String {
@@ -193,6 +244,8 @@ pub struct Alert {
     pub status: String,
     pub message: String,
     pub value: Option<f64>,
+    #[serde(default)]
+    pub severity: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

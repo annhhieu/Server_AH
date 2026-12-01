@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 authors = ["AnnhHieu <https://github.com/annhhieu>"]
@@ -19,6 +19,8 @@ ah-domain = { path = "crates/ah-domain" }
 ah-storage = { path = "crates/ah-storage" }
 
 anyhow = "1"
+argon2 = "0.5"
+password-hash = "0.5"
 axum = { version = "0.8", features = ["ws"] }
 chrono = { version = "0.4", features = ["serde"] }
 futures-util = "0.3"

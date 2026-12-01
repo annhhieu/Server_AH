@@ -19,17 +19,21 @@ const emptyForm = {
   threshold: 30,
   severity: "warning",
   webhook_url: "",
+  device_id: "",
 };
 
 export default function Rules() {
   const [rules, setRules] = useState([]);
+  const [devices, setDevices] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function load() {
-    setRules(await api("/api/v1/rules"));
+    const [r, d] = await Promise.all([api("/api/v1/rules"), api("/api/v1/devices")]);
+    setRules(r);
+    setDevices(d);
   }
 
   useEffect(() => {
@@ -47,6 +51,7 @@ export default function Rules() {
           ...form,
           threshold: Number(form.threshold),
           webhook_url: form.webhook_url || null,
+          device_id: form.device_id || null,
         },
       });
       setForm(emptyForm);
@@ -87,6 +92,18 @@ export default function Rules() {
         <Table
           columns={[
             { key: "name", label: "Name", render: (r) => <strong>{r.name}</strong> },
+            {
+              key: "device",
+              label: "Device scope",
+              render: (r) =>
+                r.device_id ? (
+                  <span className="mono muted" title={r.device_id}>
+                    {devices.find((d) => d.id === r.device_id)?.name || r.device_id}
+                  </span>
+                ) : (
+                  <span className="muted">All devices</span>
+                ),
+            },
             {
               key: "condition",
               label: "Condition",
@@ -154,6 +171,20 @@ export default function Rules() {
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               placeholder="temp-high"
             />
+          </Field>
+          <Field label="Apply to device">
+            <select
+              className="tb-select"
+              value={form.device_id}
+              onChange={(e) => setForm({ ...form, device_id: e.target.value })}
+            >
+              <option value="">All devices (tenant-wide)</option>
+              {devices.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} ({d.id})
+                </option>
+              ))}
+            </select>
           </Field>
           <Field label="Metric">
             <input
