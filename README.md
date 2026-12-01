@@ -2,6 +2,8 @@
 
 **Personal IoT control-plane** — tự host, kiểu ThingsBoard CE: thiết bị MQTT, telemetry, shadow, rule/alarm, OTA, dashboard HTTPS.
 
+**Version:** `0.1.0` · xem [`VERSION`](VERSION) · [`CHANGELOG.md`](CHANGELOG.md) · tag Git `v0.1.0`
+
 > Tác giả: **[AnnhHieu](https://github.com/annhhieu)** (`annhhieu`)  
 > Embedded Programming Engineer · HBQ Technology  
 > Repo cá nhân — thiết kế, triển khai và vận hành trên máy thật (LAN / Tailscale / MQTT).
@@ -134,6 +136,30 @@ Dự án **cá nhân** của **AnnhHieu** — vừa học/thiết kế hệ IoT 
 - Bio: *Embedded Programming Engineer · HBQ Technology*
 
 Issue / PR / fork đều welcome nếu bạn dùng lại stack này.
+
+---
+
+## Phiên bản (để phân biệt lần update)
+
+Dùng **Semantic Versioning** (`MAJOR.MINOR.PATCH`):
+
+| Nơi | Vai trò |
+|-----|---------|
+| [`VERSION`](VERSION) | Số phiên bản “chính” của release |
+| [`CHANGELOG.md`](CHANGELOG.md) | Ghi chú từng bản |
+| `backend/Cargo.toml` → `workspace.package.version` | Binary Rust (`/health` trả `"version"`) |
+| `console/package.json` → `version` | Console (hiện trên login + sidebar) |
+| Git tag `vX.Y.Z` | Bản cố định để `git checkout` / GitHub Release |
+
+Khi update lần sau:
+
+1. Sửa code  
+2. Ghi mục mới trong `CHANGELOG.md` (dưới `[Unreleased]` rồi đổi thành `[X.Y.Z]`)  
+3. Đồng bộ số trong `VERSION`, Cargo workspace, `console/package.json`  
+4. Commit → `git tag -a vX.Y.Z -m "Server_AH vX.Y.Z"` → `git push && git push --tags`  
+5. (Tuỳ chọn) tạo GitHub Release từ tag  
+
+Health check: `curl -k https://127.0.0.1:4433/health` → field `"version"`.
 
 ---
 

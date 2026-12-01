@@ -205,6 +205,7 @@ async fn health(State(state): State<AppState>) -> impl IntoResponse {
     Json(json!({
         "ok": true,
         "service": "ah-api",
+        "version": env!("CARGO_PKG_VERSION"),
         "boot_id": state.boot_id,
     }))
 }

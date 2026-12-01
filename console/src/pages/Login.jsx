@@ -77,7 +77,10 @@ export default function Login() {
           </div>
         </form>
       </div>
-      <p className="login-footer-note">MQTT · RULES · OTA · TELEMETRY</p>
+      <p className="login-footer-note">
+        Server_AH v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.1.0"} · by AnnhHieu · MQTT ·
+        RULES · OTA
+      </p>
     </div>
   );
 }

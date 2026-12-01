@@ -105,7 +105,13 @@ async fn main() -> Result<()> {
     let app = Router::new()
         .route(
             "/health",
-            get(|| async { Json(json!({"ok": true, "service": "ah-ingest"})) }),
+            get(|| async {
+                Json(json!({
+                    "ok": true,
+                    "service": "ah-ingest",
+                    "version": env!("CARGO_PKG_VERSION"),
+                }))
+            }),
         )
         .route("/mqtt/webhook", post(webhook_handler))
         .route("/mqtt/auth", post(mqtt_auth))

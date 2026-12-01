@@ -212,6 +212,7 @@ async fn health() -> impl IntoResponse {
     axum::Json(json!({
         "ok": true,
         "service": "ah-gateway",
+        "version": env!("CARGO_PKG_VERSION"),
         "tls": "1.3",
         "security": "hardened"
     }))

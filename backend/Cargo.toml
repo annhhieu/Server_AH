@@ -12,7 +12,8 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "Apache-2.0"
+license = "MIT"
+authors = ["AnnhHieu <https://github.com/annhhieu>"]
 [workspace.dependencies]
 ah-domain = { path = "crates/ah-domain" }
 ah-storage = { path = "crates/ah-storage" }

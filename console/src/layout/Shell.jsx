@@ -49,7 +49,7 @@ export default function Shell({ title }) {
           <div className="brand-mark">AH</div>
           <div className="brand-text">
             <strong>Server_AH</strong>
-            <span>IoT control plane</span>
+            <span>IoT · v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.1.0"}</span>
           </div>
         </div>
         <div className="nav-scroll">
